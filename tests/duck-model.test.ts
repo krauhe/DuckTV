@@ -246,12 +246,16 @@ test('swimming keeps alternating paddles visible below water and the body partly
  const feet=['left','right'].map(side=>model.group.getObjectByName(`duck-${side}-foot`)!);
  let min=Infinity,max=-Infinity;
  for(let i=1;i<=480;i++){
-  model.animate({state:'swim',time:i/60,speed:.3,upright:0,look:0,peck:0,headTilt:0,displayDip:0});
+  const waterBob=.018*Math.sin(i/60*2.8);
+  model.group.position.y=.27+waterBob;
+  model.animate({state:'swim',time:i/60,speed:.3,upright:0,look:0,peck:0,headTilt:0,displayDip:0,waterBob});
   if(i<240)continue;model.group.updateMatrixWorld(true);
   for(const foot of feet){
    assert.ok(foot.parent!.visible,'paddling legs must not be hidden');
    const p=foot.getWorldPosition(new THREE.Vector3());
    assert.ok(p.y<.27&&p.y>.064,'ankle remains in the water above the pool floor');
+   const web=new THREE.Box3().setFromObject(foot,true);
+   assert.ok(web.max.y<.264 && web.min.y>.064,`whole web stays submerged and clears basin: ${web.min.y}–${web.max.y}`);
   }
   min=Math.min(min,feet[0].position.z);max=Math.max(max,feet[0].position.z);
   assert.ok(Math.abs(feet[0].position.z+feet[1].position.z+.05)<1e-5,'paddles alternate');

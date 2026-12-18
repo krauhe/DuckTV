@@ -8,6 +8,9 @@
 import * as THREE from 'three';
 import { POND } from './types';
 import { SHELTER, gardenGroundHeight } from './shelter';
+import type { DuckGait } from './duck-gait';
+
+export type FootContacts = readonly { readonly touchdown:DuckGait['touchdown'] }[];
 
 export interface FootprintDuck {
   id: string;
@@ -20,7 +23,7 @@ export interface FootprintDuck {
 
 export interface Footprints {
   mesh: THREE.InstancedMesh;
-  update(ducks: readonly FootprintDuck[], frost: number, snow: number, dt: number): void;
+  update(ducks: readonly FootprintDuck[], frost: number, snow: number, dt: number, contacts?:FootContacts): void;
   readonly activeCount: number;
 }
 
@@ -103,23 +106,23 @@ varying float vFade;
   let cursor = 0;
   let used = 0;
 
-  function canPrint(d: FootprintDuck): boolean {
+  function canPrint(d: FootprintDuck, x=d.x, z=d.z): boolean {
     if (d.state === 'swim' || d.state === 'enter' || d.state === 'exit' || d.state === 'fly') return false;
     if (d.y > 0.06) return false; // i luften / på kanten af badet
-    const dx = d.x - POND.x, dz = d.z - POND.z;
+    const dx = x - POND.x, dz = z - POND.z;
     if (Math.hypot(dx, dz) < POND.radius + 0.05) return false;
     // Under andehusets tag ligger der ingen sne
-    if (d.x > SHELTER.minX - 0.05 && d.x < SHELTER.maxX + 0.05 && d.z > SHELTER.back - 0.05 && d.z < SHELTER.front + 0.05) return false;
+    if (x > SHELTER.minX - 0.05 && x < SHELTER.maxX + 0.05 && z > SHELTER.back - 0.05 && z < SHELTER.front + 0.05) return false;
     return true;
   }
 
-  function stamp(x: number, z: number, heading: number, left: boolean) {
-    const side = left ? 1 : -1;
+  function stamp(x: number, z: number, heading: number, left?: boolean) {
+    const side = left===undefined ? 0 : left ? 1 : -1;
     // Højre-vektor for en and der kigger mod +Z ved heading 0
     const rx = Math.cos(heading), rz = -Math.sin(heading);
     const px = x + rx * FOOT_SPREAD * side;
     const pz = z + rz * FOOT_SPREAD * side;
-    dummy.position.set(px, gardenGroundHeight(px, pz) + 0.003, pz);
+    dummy.position.set(px, gardenGroundHeight(px, pz) + 0.007, pz);
     // Ænder sætter tæerne let indad
     dummy.rotation.set(0, heading - side * 0.12, 0);
     dummy.scale.setScalar(0.9 + ((cursor * 37) % 10) * 0.02);
@@ -139,13 +142,22 @@ varying float vFade;
       for (let i = 0; i < used; i++) if (age[i] < LIFETIME) n++;
       return n;
     },
-    update(ducks, frost, snow, dt) {
+    update(ducks, frost, snow, dt, contacts) {
       const step = Math.max(0, Math.min(dt, 0.25));
       uniforms.uSnow.value = snow;
       uniforms.uFrost.value = frost;
       const groundCovered = snow > 0.2 || frost > 0.35;
 
-      for (const d of ducks) {
+      for (let i=0;i<ducks.length;i++) {
+        const d=ducks[i];
+        // In the garden use the actual landing, including steps in place.
+        // Distance is only a fallback for simulation-only previews without rigs.
+        if(contacts){
+          const hit=contacts[i]?.touchdown;
+          if(groundCovered && hit && canPrint(d,hit.position.x,hit.position.z))
+            stamp(hit.position.x,hit.position.z,hit.yaw);
+          continue;
+        }
         const t = tracks.get(d.id);
         if (!t) { tracks.set(d.id, { x: d.x, z: d.z, left: false }); continue; }
         const moved = Math.hypot(d.x - t.x, d.z - t.z);
@@ -161,6 +173,7 @@ varying float vFade;
       }
 
       // Rimfrost tør hurtigere væk end sne fyger til
+      if(snow<.05 && frost<.1)used=cursor=mesh.count=0;
       const decay = snow > 0.2 ? 1 : 1.8;
       let anyVisible = false;
       for (let i = 0; i < used; i++) {

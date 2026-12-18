@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createTreesAndHolidays } from '../src/trees.ts';
 import { createEnvironment } from '../src/environment.ts';
+import { createFootprints } from '../src/footprints';
+import { DuckGait } from '../src/duck-gait';
+import { GARDEN } from '../src/types';
 
 test('deciduous trees behind hedge have foliage in summer/autumn and shed leaves in winter or snow', () => {
   const scene = new THREE.Scene();
@@ -71,6 +74,37 @@ test('holidays: Halloween pumpkins appear around late October and Christmas tree
   th.update(5.0);
   assert.equal(pumpkins.visible, false, 'pumpkins hidden in December');
   assert.equal(xmasTree.visible, true, 'christmas tree visible in December');
+  const garland=scene.getObjectByName('shelter-garland')!;
+  assert.ok(garland.visible && xmasTree.position.z < GARDEN.minZ);
+  for(const [date,expected] of [['2027-01-04',true],['2027-01-05',false],['2027-07-14',false],
+    ['2027-11-30',false],['2027-12-01',true]] as const){
+    th.setDate(new Date(date+'T12:00:00Z'));
+    th.setWeather(.5,1,.4);
+    assert.equal(xmasTree.visible,expected,date);
+    assert.equal(garland.visible,expected,date);
+  }
+});
+
+test('winter tracks follow actual landings, including turns, and cannot reappear after thaw',()=>{
+  const fp=createFootprints(new THREE.Scene()),gait=new DuckGait();
+  const duck={id:'buff',x:0,z:0,y:0,heading:0,state:'wander'};
+  const p=new THREE.Vector3(),matrix=new THREE.Matrix4();
+  let landings=0;
+  for(let i=0;i<120;i++){
+    duck.heading=i*.021;
+    gait.update(1/30,p,duck.heading,true);
+    fp.update([duck],.5,1,1/30,[gait]);
+    if(gait.touchdown){
+      fp.mesh.getMatrixAt(landings++,matrix);
+      assert.ok(Math.abs(matrix.elements[12]-gait.touchdown.position.x)<1e-6);
+      assert.ok(Math.abs(matrix.elements[14]-gait.touchdown.position.z)<1e-6);
+    }
+    assert.equal(fp.activeCount,landings);
+  }
+  assert.ok(landings>5);
+  fp.update([],0,0,.1,[]);
+  fp.update([],1,0,.1,[]);
+  assert.equal(fp.activeCount,0);
 });
 
 test('environment supports frost and snow weather presets, falling snow, roof snow, and pond ice rim', () => {
@@ -100,4 +134,12 @@ test('environment supports frost and snow weather presets, falling snow, roof sn
   assert.ok(snowPoints.geometry.drawRange.count < fullSnowDraw, 'low quality mode reduces snow particle draw range');
   const hedgeCore = scene.getObjectByName('hedge-core') as THREE.InstancedMesh;
   assert.equal(hedgeCore.castShadow, false, 'low quality mode disables hedge shadow casting');
+  env.setWeather({cloud:0,rain:0,wind:0,isDay:true});
+  const flowers=scene.getObjectByName('garden-flower-petals')!;
+  env.setSkyDate(new Date('2026-12-18T12:00:00Z'));
+  for(let i=0;i<10;i++)env.update(i,.5);
+  assert.equal(flowers.visible,false);
+  env.setSkyDate(new Date('2026-07-18T12:00:00Z'));
+  env.update(11,.5);
+  assert.equal(flowers.visible,true);
 });

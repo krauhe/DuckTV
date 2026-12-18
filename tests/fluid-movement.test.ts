@@ -40,7 +40,7 @@ test('upright runners transfer weight subtly without a separate oscillating pelv
 
   // Verify non-zero rhythmic lateral shift (waddle)
   const lateralRange = maxX - minX;
-  assert.ok(lateralRange > .0002 && lateralRange < .003, `Inertia should retain a small, attenuated weight shift, got range ${lateralRange}`);
+  assert.ok(lateralRange > .015 && lateralRange < .04, `Weight shift must be visible but smaller than half a stance, got ${lateralRange}`);
 
   // Verify non-zero pelvic yaw counter-oscillation
   const yawRange = maxYaw - minYaw;
@@ -48,7 +48,7 @@ test('upright runners transfer weight subtly without a separate oscillating pelv
 
   // Verify body roll
   const rollRange = maxRoll - minRoll;
-  assert.ok(rollRange > .0004 && rollRange < .006, `Torso should have natural roll during walking, got range ${rollRange}`);
+  assert.ok(rollRange > .025 && rollRange < .08, `Expected 1.4–4.6 degrees peak to peak, got ${rollRange} radians`);
 });
 
 test('ducks anticipate heading changes with head-leads-body gaze direction', () => {

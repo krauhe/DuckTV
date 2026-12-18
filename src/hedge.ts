@@ -243,7 +243,9 @@ export function createHedgeDetails(
   let frostLevel = 0;
   let snowLevel = 0;
   let lowQuality = false;
-  let lastWinterThinning = false;
+  const visibleLeaves = new Uint32Array(totalLeaves);
+  const visibleShoots = new Uint32Array(totalShoots);
+  let lastThinning = '';
   let lastLowQuality = false;
   let lastFrostQuant = -1;
   let lastSnowQuant = -1;
@@ -257,9 +259,10 @@ export function createHedgeDetails(
       ? 'winter'
       : (snowLevel > 0.45 ? 'winter' : baseSeason);
 
+    const thinning = effectiveSeason==='winter' ? (snowLevel<.4?'bare':'snow') : 'full';
     const frostQ = Math.round(frostLevel * 12);
     const snowQ = Math.round(snowLevel * 12);
-    if (!force && effectiveSeason === currentSeason && frostQ === lastFrostQuant && snowQ === lastSnowQuant && lowQuality === lastLowQuality) {
+    if (!force && effectiveSeason === currentSeason && frostQ === lastFrostQuant && snowQ === lastSnowQuant && lowQuality === lastLowQuality && thinning === lastThinning) {
       return;
     }
     currentSeason = effectiveSeason;
@@ -269,9 +272,12 @@ export function createHedgeDetails(
     const isWinter = effectiveSeason === 'winter';
 
     // Udtynd ~58% af løvet om vinteren, så grenværk og træerne bag hækken anes gennem toppen
-    if (isWinter !== lastWinterThinning || lowQuality !== lastLowQuality) {
-      lastWinterThinning = isWinter;
+    // Pack the survivors instead of drawing thousands of zero-scale meshes.
+    // Retain original indices for colour changes as snow settles and melts.
+    if (thinning !== lastThinning || lowQuality !== lastLowQuality) {
+      lastThinning = thinning;
       lastLowQuality = lowQuality;
+      shoots.count=0;
       for (let i = 0; i < totalShoots; i++) {
         tempMat.fromArray(shootBaseMatrices, i * 16);
         if (isWinter) {
@@ -282,28 +288,30 @@ export function createHedgeDetails(
           if (r1 < dropChance && snowLevel < 0.4) {
             tempMat.scale(new THREE.Vector3(0.42, 0.42, 0.42));
           } else if (r1 < dropChance * 0.65) {
-            tempMat.scale(new THREE.Vector3(0, 0, 0));
+            continue;
           }
         }
-        shoots.setMatrixAt(i, tempMat);
+        visibleShoots[shoots.count]=i;
+        shoots.setMatrixAt(shoots.count++, tempMat);
       }
       shoots.instanceMatrix.needsUpdate = true;
 
+      leaves.count=0;
       for (let i = 0; i < totalLeaves; i++) {
-        tempMat.fromArray(leafBaseMatrices, i * 16);
-        if (lowQuality && i % 2 === 1) {
-          tempMat.scale(new THREE.Vector3(0, 0, 0));
-        } else if (isWinter) {
+        if (lowQuality && i % 2 === 1) continue;
+        if (isWinter) {
           const r1 = leafRands[i * 2];
           const elev = leafElevations[i];
           const dropChance = elev > 0.1 ? 0.65 : 0.45;
-          if (r1 < dropChance) {
-            tempMat.scale(new THREE.Vector3(0, 0, 0));
-          }
+          if (r1 < dropChance) continue;
         }
-        leaves.setMatrixAt(i, tempMat);
+        tempMat.fromArray(leafBaseMatrices, i * 16);
+        visibleLeaves[leaves.count]=i;
+        leaves.setMatrixAt(leaves.count++, tempMat);
       }
       leaves.instanceMatrix.needsUpdate = true;
+      shoots.computeBoundingSphere();
+      leaves.computeBoundingSphere();
     }
 
     if (effectiveSeason === 'winter') {
@@ -319,7 +327,8 @@ export function createHedgeDetails(
     }
     coreMaterial.needsUpdate = true;
 
-    for (let i = 0; i < totalShoots; i++) {
+    for (let j = 0; j < shoots.count; j++) {
+      const i=visibleShoots[j];
       const light = shootLights[i];
       const elev = shootElevations[i];
       const r1 = shootRands[i * 2], r2 = shootRands[i * 2 + 1];
@@ -342,11 +351,12 @@ export function createHedgeDetails(
         const topSnow = THREE.MathUtils.smoothstep(elev + r2 * 0.35, -0.15, 0.65);
         color.lerp(snowColor, snowLevel * topSnow * 0.92);
       }
-      shoots.setColorAt(i, color);
+      shoots.setColorAt(j, color);
     }
     if (shoots.instanceColor) shoots.instanceColor.needsUpdate = true;
 
-    for (let i = 0; i < totalLeaves; i++) {
+    for (let j = 0; j < leaves.count; j++) {
+      const i=visibleLeaves[j];
       const light = leafLights[i];
       const elev = leafElevations[i];
       const r1 = leafRands[i * 2], r2 = leafRands[i * 2 + 1];
@@ -369,15 +379,13 @@ export function createHedgeDetails(
         const topSnow = THREE.MathUtils.smoothstep(elev + r2 * 0.3, 0.0, 0.75);
         color.lerp(snowColor, snowLevel * topSnow * 0.88);
       }
-      leaves.setColorAt(i, color);
+      leaves.setColorAt(j, color);
     }
     if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
   }
 
   refreshAppearance(true);
   branches.computeBoundingSphere();
-  shoots.computeBoundingSphere();
-  leaves.computeBoundingSphere();
   group.add(branches, shoots, leaves);
 
   return Object.assign(group, {

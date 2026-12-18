@@ -4,7 +4,7 @@ import {featherSurface} from './feather-texture';
 
 /** Layered curved vanes on the actual body surface, in one draw call per bird.
  * Roots hug the skin; only the ragged tips lift into the silhouette. */
-export function contourFeathers(skin:THREE.Mesh,kind:DuckKind,sides=64,head=false):THREE.Mesh {
+export function contourFeathers(skin:THREE.Mesh,kind:DuckKind,sides=64,head=false) {
   const source=skin.geometry,points=source.getAttribute('position'),normals=source.getAttribute('normal'),pigment=source.getAttribute('color');
   const rings=points.count/(sides+1)-1;
   skin.updateMatrix();
@@ -106,5 +106,21 @@ export function contourFeathers(skin:THREE.Mesh,kind:DuckKind,sides=64,head=fals
   mat.bumpScale = .0045;
   const mesh=new THREE.Mesh(geometry,mat);mesh.name=head?'duck-head-down':'duck-contour-feathers';mesh.receiveShadow=true;mesh.castShadow=false;
   mesh.raycast=()=>{};
-  return mesh;
+  // Keep the lifted tip, shaft, sides and pigment of every feather in a
+  // wide shot. Share the vertices/normals, only change their triangulation.
+  const fullIndex=geometry.index!;
+  const coarse:number[]=[];
+  for(let base=0;base<positions.length/3;base+=40){
+    for(let row=0;row<7;row+=2){
+      const step=Math.min(2,7-row)*5;
+      for(const col of [0,2]){
+        const k=base+row*5+col;
+        coarse.push(k,k+step,k+2,k+2,k+step,k+step+2);
+      }
+    }
+  }
+  const wideIndex=new THREE.Uint32BufferAttribute(coarse,1);
+  return Object.assign(mesh,{
+    setWideView(wide:boolean){geometry.setIndex(wide ? wideIndex : fullIndex);},
+  });
 }

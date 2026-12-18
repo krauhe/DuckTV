@@ -649,8 +649,11 @@ function frame(now:number){
  updateDaylight(dt);sim.update(dt);effects.update(sim.ducks,camera.position,sim.night,sim.bathDuet,sim.time);environment.update(sim.time,dt);environment.setShelterDoor(sim.shelterDoor.closed);
  behaviorNotices.update(sim.ducks,now,preferences.showBehavior&&!$('app').classList.contains('crt-boot'));
  eggs.update(sim.time,dt,sim.ducks,camera);forageHoles.update(sim.time);
+ const focalPixels=canvas.height*camera.projectionMatrix.elements[5]*.5;
  for(let i=0;i<sim.ducks.length;i++){
   const d=sim.ducks[i],m=duckModels[i];m.group.position.set(d.x,d.y,d.z);m.group.rotation.y=d.heading;
+  const distance=Math.hypot(camera.position.x-d.x,camera.position.y-d.y-.54,camera.position.z-d.z);
+  m.setViewSize(focalPixels*1.15/Math.max(.1,distance));
   const fly=insects[i];fly.group.visible=!!d.insect;
   if(d.insect){
    fly.group.position.set(d.insect.x+Math.sin(sim.time*29)*.035,.49+Math.sin(sim.time*19)*.045,d.insect.z+Math.cos(sim.time*23)*.035);
@@ -660,9 +663,8 @@ function frame(now:number){
    const heliAlert=duckAlerts[i].update(environment.helicopter.isAudibleOrVisibleNear && !['sleep','preen','eat','drink'].includes(d.state),sim.time,dt,i);
    const heliAngle=Math.atan2(environment.helicopter.position.x-d.x,environment.helicopter.position.z-d.z)-d.heading;
    const heliLook=THREE.MathUtils.clamp(Math.atan2(Math.sin(heliAngle),Math.cos(heliAngle)),-1.1,1.1);
-  m.animate({preenTarget:d.preenTarget,gesture:d.gesture,mouthOpen:Math.max(d.mouthOpen,effects.mouthOpen(d.id)),groundHeight:gardenGroundHeight,waterBob:d.state==='swim'?d.y-POND.waterY:0,speed:d.speed,time:sim.time+i*1.71,state:d.state,look:THREE.MathUtils.lerp(d.look,heliLook,heliAlert),peck:d.peck,upright:THREE.MathUtils.lerp(d.upright,Math.max(d.upright,.65),heliAlert),headTilt:d.headTilt,displayDip:d.displayDip,accelerationForward:d.ax*Math.sin(d.heading)+d.az*Math.cos(d.heading),accelerationSide:d.ax*Math.cos(d.heading)-d.az*Math.sin(d.heading),jumpProgress:d.jumpProgress,crouch:d.crouch,landing:d.landing,wetness:d.state==='swim'?1:Math.max(0,1-(sim.time-(d.lastSwimAt??-100))/22),mud:d.mud,oneLeg:d.state==='rest'&&d.speed<0.03&&!d.gesture,trot:d.trot||d.speed>0.95,snail:d.snail});
+  m.animate({lookDown:(d.lookDown??0)*(1-heliAlert),preenTarget:d.preenTarget,gesture:d.gesture,mouthOpen:Math.max(d.mouthOpen,effects.mouthOpen(d.id)),groundHeight:gardenGroundHeight,waterBob:d.state==='swim'?d.y-POND.waterY:0,speed:d.speed,time:sim.time+i*1.71,state:d.state,look:THREE.MathUtils.lerp(d.look,heliLook,heliAlert),peck:d.peck,upright:THREE.MathUtils.lerp(d.upright,Math.max(d.upright,.65),heliAlert),headTilt:d.headTilt,displayDip:d.displayDip,accelerationForward:d.ax*Math.sin(d.heading)+d.az*Math.cos(d.heading),accelerationSide:d.ax*Math.cos(d.heading)-d.az*Math.sin(d.heading),jumpProgress:d.jumpProgress,crouch:d.crouch,landing:d.landing,wetness:d.state==='swim'?1:Math.max(0,1-(sim.time-(d.lastSwimAt??-100))/22),mud:d.mud,oneLeg:d.state==='rest'&&d.speed<0.03&&!d.gesture,trot:d.trot||d.speed>0.95,snail:d.snail});
 
-  m.group.updateMatrixWorld(true);
   m.group.getObjectByName('duck-head')!.localToWorld(forageTip.set(0,.036,.30));
   forageHoles.contact(d.id,forageTip,sim.time,dt,d.state==='forage'&&d.speed<.06&&d.peck>.65);
   // 1. Landing i vandet (plask)
@@ -762,7 +764,7 @@ function frame(now:number){
   }
  }
  environment.updateContactShadows(sim.ducks,gardenGroundHeight);
- environment.updateFootprints(sim.ducks, dt);
+ environment.updateFootprints(sim.ducks, dt, duckModels);
  const liveIds=new Set<string>();
  for(const f of sim.foods){
   if(f.eaten&&!f.carriedBy)continue;liveIds.add(f.id);let mesh=foods.get(f.id);

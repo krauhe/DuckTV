@@ -22,6 +22,8 @@ function removeInwardVelocity(d:Duck,nx:number,nz:number){
  d.speed=Math.hypot(d.vx,d.vz);
 }
 export function constrainShelter(d:Duck,door=0){
+ // Even the fully extended head fits inside a radius of .84, including wire.
+ if(d.x>SHELTER.maxX+.85 || d.x<SHELTER.minX-.85 || d.z>SHELTER.front+.85 || d.z<SHELTER.back-.85)return;
  const barriers=door>0?[...walls,[SHELTER.minX,SHELTER.front,SHELTER.maxX,SHELTER.front]]:walls;
  for(const [index,[ax,az,bx,bz]] of barriers.entries())for(const v of duckVolumes(d)){
   if(index===3&&v.y+v.r<1.445-door*1.42)continue;
@@ -45,24 +47,34 @@ export function constrainShelter(d:Duck,door=0){
 }
 export function resolveDuckContacts(ducks:Duck[],door=0,constrainGround?:(duck:Duck)=>void){
  for(let pass=0;pass<24;pass++){
+  let changed=false;
   for(let i=0;i<ducks.length;i++)for(let j=i+1;j<ducks.length;j++){
    const a=ducks[i],b=ducks[j];
    const dx=a.x-b.x,dz=a.z-b.z,d=Math.hypot(dx,dz);
+   if(d>1.7)continue;
    let depth=Math.max(0,.47-d),nx=d>1e-8?dx/d:1,nz=d>1e-8?dz/d:0;
    // Resolve the deepest current contact once, then recompute next iteration.
    // Applying several stale head contacts could undo body separation.
-   for(const av of duckVolumes(a))for(const bv of duckVolumes(b)){
+   const volumesB=duckVolumes(b);
+   for(const av of duckVolumes(a))for(const bv of volumesB){
     const dy=av.y-bv.y,r=av.r+bv.r;if(Math.abs(dy)>=r)continue;
     const limit=Math.sqrt(r*r-dy*dy),vx=av.x-bv.x,vz=av.z-bv.z,dist=Math.hypot(vx,vz);
     if(limit-dist<=depth)continue;
     depth=limit-dist;nx=dist>1e-8?vx/dist:1;nz=dist>1e-8?vz/dist:0;
    }
    if(depth<=0)continue;
+   changed=true;
    const aw=a.state==='retreat'?.15:b.state==='retreat'?.85:.5;
    a.x+=nx*depth*aw;a.z+=nz*depth*aw;b.x-=nx*depth*(1-aw);b.z-=nz*depth*(1-aw);
    removeInwardVelocity(a,nx,nz);removeInwardVelocity(b,-nx,-nz);
   }
-  ducks.forEach(d=>constrainShelter(d,door));
-  if(constrainGround)ducks.forEach(constrainGround);
+  for(const duck of ducks){
+   const {x,y,z}=duck;
+   constrainShelter(duck,door);
+   constrainGround?.(duck);
+   if(x!==duck.x || y!==duck.y || z!==duck.z)changed=true;
+  }
+  // A new pass can only resolve contacts introduced by a previous correction.
+  if(!changed)break;
  }
 }

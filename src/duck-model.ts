@@ -327,6 +327,8 @@ function combineRigidDetails(parent: THREE.Object3D): void {
 
 export function createDuck(kind: DuckKind): {
   group: THREE.Group; animate: (pose: DuckPose) => void;
+  setViewSize: (pixels:number) => void;
+  readonly touchdown: DuckGait['touchdown'];
 } {
   const p = PALETTES[kind];
   const group = new THREE.Group();
@@ -575,11 +577,13 @@ export function createDuck(kind: DuckKind): {
   let previousHeading=0,hasHeading=false;
   const individuality=1+BLINK_OFFSETS[kind]*.035;
   const headGaze=new Spring(0,1,230/individuality,30),neckGaze=new Spring(0,1,62/individuality,16);
-  const weightShift=new Spring(0,1.8,48,19);
-  const bodyRise=new Spring(0,1.8,40,18);
+  const weightShift=new Spring(0,1,440,36);
+  const bodyRise=new Spring(0,1,360,34);
+  const forwardReach=new Spring(0,1,95,19);
+  const headPitch=new Spring(0,1,135,22);
   let restBlend=0,moveBlend=0,breathBlend=0;
   let nextBlink=1.8+BLINK_OFFSETS[kind],blinkStarted=-10,blinkCount=0;
-  let paddlePhase = 0;
+  let paddlePhase = BLINK_OFFSETS[kind];
   let swimBlend = 0;
   let uprightBlend = 1;
   let tiltBlend = 0;
@@ -690,7 +694,10 @@ export function createDuck(kind: DuckKind): {
     const gazeFreedom=(1-comfortBlend)*(1-feedingBlend)*(1-chaseBlend);
     headGaze.value-=headingDelta*gazeFreedom/.96;
     neckGaze.value-=headingDelta*gazeFreedom/.96;
-    headLook=THREE.MathUtils.clamp(headGaze.step(lookTarget,dt),-1.3,1.3);
+    // A passing subject can cross directly behind the bird. Limit the
+    // angular speed through the forward arc, even on a large target change.
+    const turnRequest=THREE.MathUtils.clamp(lookTarget-headGaze.value,-.45,.45);
+    headLook=THREE.MathUtils.clamp(headGaze.step(headGaze.value+turnRequest,dt),-1.3,1.3);
     neckLook=THREE.MathUtils.clamp(neckGaze.step(lookTarget,dt),-1.3,1.3);
     headGaze.value=headLook;neckGaze.value=neckLook;
     uprightBlend += (THREE.MathUtils.clamp(pose.upright, 0, 1) -
@@ -706,15 +713,15 @@ export function createDuck(kind: DuckKind): {
     // Foraging and interrupted feeding can change the intent in one frame.
     // Let the neck accelerate into/out of the dip instead of copying that jump.
     const peckAmount = THREE.MathUtils.clamp(headDip.step(THREE.MathUtils.clamp(pose.peck,0,1),dt),0,1);
-    group.updateMatrixWorld(true);
     group.getWorldPosition(rootPosition);
     const floatTarget=swim?1:state==='enter'&&airborne?THREE.MathUtils.smoothstep(jump,.35,.9):state==='exit'?(airborne?1-THREE.MathUtils.smoothstep(jump,0,.55):1):0;
     swimBlend += (floatTarget - swimBlend) * (1 - Math.exp(-dt * 18));
     if (Math.abs(swimBlend - floatTarget) < .001) swimBlend = floatTarget;
     gait.update(dt,rootPosition,group.rotation.y,!airborne && swimBlend<.1 && sleepBlend<.1 && crouch===0,pose.groundHeight);
-    const supportTarget=gait.feet.reduce((sum,foot)=>sum-foot.side*Math.sin(Math.PI*foot.progress),0);
+    const [left,right]=gait.feet;
+    const supportTarget=Math.sin(Math.PI*left.progress)-Math.sin(Math.PI*right.progress);
     const supportSway=weightShift.step(supportTarget*(1-swimBlend)*(1-sleepBlend)*(1-jumpBlend),dt);
-    const footLift=bodyRise.step(Math.max(...gait.feet.map(foot=>foot.lift)),dt);
+    const footLift=bodyRise.step(Math.max(left.lift,right.lift),dt);
     const low = (1 - uprightBlend) * (1 - swimBlend) * (1 - peckAmount);
     const display = displayBlend * (1 - swimBlend) * (1 - peckAmount);
     // Raised runner posture: narrow breast, tucked wings and a longer silhouette.
@@ -727,7 +734,7 @@ export function createDuck(kind: DuckKind): {
     breathBlend+=(quietTarget-breathBlend)*postureResponse;
     const breathing=Math.sin(time*1.8/individuality+BLINK_OFFSETS[kind])*(.008+restBlend*.006)*(1-sleepBlend*.7)*breathBlend;
     const baseScaleY = .94 + extension * .19 + gestureStretch * .08;
-    const baseScaleZ = .91 * (1.06 - extension * .26);
+    const baseScaleZ = .91 * (1.06 - extension * .26 + swimBlend*.09);
     bodyShape.scale.set(
       .88 * (1 - extension * .22) * DUCK_PROFILES[kind].bodyWidth * (1 + fluff + breathing),
       baseScaleY * (1 + (fluff * .35 + breathing * .25)*Math.min(1,restBlend+preenBlend)),
@@ -737,12 +744,14 @@ export function createDuck(kind: DuckKind): {
     neckPivot.position.set(0, .302 * baseScaleY, .143 * baseScaleZ);
     const isTrotting = (pose.trot || (pose.speed > 0.95 && moving)) && !swim;
     const trotHop = isTrotting ? footLift * .005 : 0;
-    torso.position.y = .604 + gestureStretch*.018 - extension * .035 - swimBlend * .44 - peckAmount * .015 -
+    torso.position.y = .604 + gestureStretch*.018 - extension * .035 - swimBlend * .49 - peckAmount * .015 -
       low * (.025+.115*sleepBlend) - display * .008 - sleepBlend*.18 -crouch*.075 -landing*.045 -
       Math.min(.016,pose.speed*.008)*(1-swimBlend)*(1-uprightBlend);
-    const standingLean=.12*extension*(1-comfortBlend)*(1-gestureStretch);
+    // Let the breast settle forward and the tail clear the water. Subtract
+    // the same lean at the neck joint to keep the horizon level.
+    const standingLean=.12*extension*(1-comfortBlend)*(1-gestureStretch)+.31*swimBlend;
     torso.rotation.x = standingLean + low * .30 + display * .065 + gestureLean +
-      (-.025*moveBlend + (1-moveBlend)*(-swimBlend * .035 + restLean));
+      (.012*moveBlend + (1-moveBlend)*(-swimBlend * .035 + restLean));
     const standShift = (!pose.recordedBody) ? Math.sin(time * 0.8 + BLINK_OFFSETS[kind] * 3) * .003*(1-moveBlend)*(1-swimBlend)*(1-comfortBlend) : 0;
     torso.position.x = 0;
     torso.rotation.z = 0;
@@ -752,12 +761,20 @@ export function createDuck(kind: DuckKind): {
     // During a sprint the skull reaches forward and down, rather than perching
     // above the end of the lowered neck. The same blend eases back out of chase.
     const forwardRush = Math.max(chaseBlend, approachBlend * 0.65);
-    head.position.set(headLook*.028*(1-comfortBlend),.440+forwardRush*.035+gestureStretch*.04,.065+forwardRush*.065);
+    // Separate reaching, looking and balance. The bill leads a glance, the
+    // base of the neck follows it. At a stop the head eases back over the feet.
+    const free=gazeFreedom*(1-peckAmount)*(1-jumpBlend)*(1-displayBlend);
+    const reach=forwardReach.step((.052*Math.min(1,pose.speed)+.067*swimBlend)*free,dt);
+    const inspect=headPitch.step((pose.lookDown??0)*free,dt);
+    const turnReach=neckLook*free;
+    head.position.set(headLook*.028*(1-comfortBlend)+turnReach*.054,
+      .440+forwardRush*.035+gestureStretch*.04-reach*.30-turnReach**2*.014-inspect*.078,
+      .065+forwardRush*.065+reach-turnReach**2*.022+inspect*.085);
     // Reach forward in one streamlined line, without stacking two neck dips.
     neckPivot.rotation.x = -standingLean + THREE.MathUtils.lerp(peckAmount * 2.42 + low * .70 + display * .69, 1.32, forwardRush);
     neckPivot.rotation.y = neckLook * THREE.MathUtils.lerp(.18,.04,THREE.MathUtils.smoothstep(peckAmount,.15,.45));
     neckPivot.rotation.z = tiltBlend * .26 * (1 - peckAmount);
-    head.rotation.x = THREE.MathUtils.lerp(peckAmount * -.22 - low * .75 - display * .14, -1.60, forwardRush);
+    head.rotation.x = THREE.MathUtils.lerp(peckAmount * -.22 - low * .75 - display * .14, -1.60, forwardRush)+inspect;
     head.rotation.y = headLook * .78 * (1-peckAmount*.85);
     const lookBank = headLook * 0.08 * (1 - comfortBlend) * (1 - peckAmount);
     head.rotation.z = tiltBlend * .74 * (1 - peckAmount) + lookBank;
@@ -849,14 +866,17 @@ export function createDuck(kind: DuckKind): {
 
       const awake=1-sleepBlend;
       torso.position.y += (footLift*.006+trotHop)*awake;
-      torso.position.x += (supportSway*.012+standShift+gestureBalance*.3)*awake;
-      torso.rotation.x += (supportSway*.012+pitch)*awake;
-      torso.rotation.z += (supportSway*.024+roll+gestureBalance)*awake;
-      if(swim){
+      // Shift towards the planted leg. Roll in the same direction, so the
+      // collar follows the breast while the eyes stay level above the stride.
+      const transfer=supportSway*(.36+.64*moveBlend)*(1-.55*peckAmount);
+      torso.position.x += (transfer*.024+standShift+gestureBalance*.3)*awake;
+      torso.rotation.x += (footLift*.014+pitch)*awake;
+      torso.rotation.z += (-transfer*.048+roll+gestureBalance)*awake;
+      if(swimBlend>0){
         // Buoyant body rocks independently; the neck solves back to the steady
         // head captured above instead of carrying the skull along like a toy.
-        torso.rotation.x+=(Math.sin(time*2.8)*.075+Math.sin(paddlePhase*2)*.018)*swimBlend;
-        torso.rotation.z+=(Math.sin(time*2.1+.7)*.065+Math.sin(paddlePhase)*.025)*swimBlend;
+        torso.rotation.x+=(Math.sin(time*2.8/individuality)*.053+Math.sin(paddlePhase*2)*.014)*swimBlend;
+        torso.rotation.z+=(Math.sin(time*2.1/individuality+.7)*.036+Math.sin(paddlePhase)*.026)*swimBlend;
       }
       torso.updateMatrix();
       inverseTorso.copy(torso.matrix).invert();
@@ -882,7 +902,6 @@ export function createDuck(kind: DuckKind): {
       steadyHeadRotation.copy(torso.quaternion).multiply(neckPivot.quaternion).multiply(head.quaternion);
       feedingRotation.setFromEuler(new THREE.Euler(.95+Math.sin(time*9)*.035,Math.sin(time*3.1)*.08,0,'YXZ'));
       feedingTip.set(Math.sin(time*3.1)*.018,0,.72);
-      group.updateMatrixWorld(true);
       group.localToWorld(feedingTip);
       const groundTipY=(pose.groundHeight?.(feedingTip.x,feedingTip.z)??rootPosition.y)+(state==='forage'?-.012+.007*Math.sin(time*9):.008+.005*(1+Math.sin(time*9)));
       // Keep the old water target while the drinking pose releases. Switching
@@ -935,8 +954,11 @@ export function createDuck(kind: DuckKind): {
       skinCollar.copy(neckPivot.position).lerp(desiredNeck.set(0,.18,.16),fold);
       recordedMiddle.copy(skinCollar).lerp(recordedEnd,.58);
       const reach=skinCollar.distanceTo(recordedEnd);
-      recordedMiddle.x-=headSide*.5*(1-comfortBlend);
-      recordedMiddle.z+=.025-headLag*.5*(1-comfortBlend)+Math.sqrt(Math.max(0,.5*.5-reach*reach))*.15*(1-comfortBlend);
+      recordedMiddle.x-=headSide*.5*(1-comfortBlend)+turnReach*.029;
+      // The lower curve stays with the breast while the upper neck reaches
+      // forward. Preserve the existing folded shape when feeding or sleeping.
+      recordedMiddle.z+=.025-headLag*.5*(1-comfortBlend)+Math.sqrt(Math.max(0,.5*.5-reach*reach))*.15*(1-comfortBlend)
+        -free*(.050+.20*forwardReach.value);
       recordedRoot.set(0,.08,.065);
       recordedNeck.update(recordedRoot,skinCollar,recordedMiddle,recordedEnd);
     }
@@ -972,10 +994,12 @@ export function createDuck(kind: DuckKind): {
         const phase=paddlePhase+i*Math.PI;
         const power=THREE.MathUtils.smoothstep(Math.sin(phase),-.35,.35);
         // Broad web pushes backwards; return stroke is lifted and turned edge-on.
-        // Keep the stroke shallow enough for this low garden pool.
-        ankle.set(side*.025,-.20+(1-power)*.035,-.025+Math.cos(phase)*.10);
+        // The hips rock independently. Set ankle depth from the waterline,
+        // leaving clearance for the entire web, both on return and push.
+        const depth=.069+.012*power+THREE.MathUtils.clamp(pose.waterBob??0,-.04,.04);
+        ankle.set(side*.025,-depth/group.scale.y-legs[i].position.y,-.025+Math.cos(phase)*.10);
         feet[i].position.lerp(ankle,swimBlend);
-        feet[i].rotation.x=THREE.MathUtils.lerp(feet[i].rotation.x,THREE.MathUtils.lerp(-.2,.85,power),swimBlend);
+        feet[i].rotation.x=THREE.MathUtils.lerp(feet[i].rotation.x,THREE.MathUtils.lerp(.08,.57,power),swimBlend);
         feet[i].rotation.y=side*THREE.MathUtils.lerp(1,.15,power)*swimBlend;
       }
       if(pose.groundHeight&&!airborne&&folded<.1){
@@ -1026,6 +1050,15 @@ export function createDuck(kind: DuckKind): {
 
   animate({ state: 'rest', speed: 0, time: 0, look: 0, peck: 0,
     upright: 1, headTilt: 0, displayDip: 0 });
-  return { group, animate };
+  let wide=false;
+  function setViewSize(pixels:number) {
+    // Hysteresis prevents flicker as the flock camera circles a bird.
+    const next=pixels<(wide?300:250);
+    if(next===wide)return;
+    wide=next;
+    bodyFeathers.setWideView(wide);
+    headDown.setWideView(wide);
+  }
+  return { group, animate, setViewSize, get touchdown(){return gait.touchdown;} };
 }
 

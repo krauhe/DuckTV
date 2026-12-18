@@ -3,6 +3,25 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { getHedgeSeason, createHedgeDetails } from '../src/hedge.ts';
 
+test('thinning reduces the actual number drawn and restores all summer colours and positions',()=>{
+  const summer=new Date('2026-07-01T12:00:00Z');
+  const hedge=createHedgeDetails([[0,0,0,1]],new THREE.MeshStandardMaterial(),summer);
+  const leaves=hedge.getObjectByName('hedge-individual-leaves') as THREE.InstancedMesh;
+  const colors=leaves.instanceColor!.array.slice(),matrices=leaves.instanceMatrix.array.slice();
+  const full=leaves.count;
+  hedge.setLowQuality(true);
+  assert.equal(leaves.count,full/2);
+  hedge.setDate(new Date('2026-12-20T12:00:00Z'));
+  hedge.setWinterWeather(.5,1);
+  assert.ok(leaves.count>0 && leaves.count<full/2);
+  hedge.setLowQuality(false);
+  hedge.setWinterWeather(0,0);
+  hedge.setDate(summer);
+  assert.equal(leaves.count,full);
+  assert.deepEqual(leaves.instanceColor!.array,colors);
+  assert.deepEqual(leaves.instanceMatrix.array,matrices);
+});
+
 test('getHedgeSeason returns copper autumn for late October, winter in January, spring in May, summer in July', () => {
   assert.equal(getHedgeSeason(new Date('2026-10-25T12:00:00Z')), 'copper_autumn');
   assert.equal(getHedgeSeason(new Date('2026-01-15T12:00:00Z')), 'winter');

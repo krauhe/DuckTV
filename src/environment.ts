@@ -9,7 +9,7 @@ import { lawnTexture, lawnMarkMask } from './lawn-texture';
 import { createHedgeDetails } from './hedge';
 import { createTreesAndHolidays } from './trees';
 import { createContactShadows, type DuckShadowTarget } from './contact-shadows';
-import { createFootprints, type FootprintDuck } from './footprints';
+import { createFootprints, type FootprintDuck, type FootContacts } from './footprints';
 import { createGistrupCastle, type GistrupCastle } from './gistrup-castle';
 import { createGistrupHospital, type GistrupHospital } from './gistrup-hospital';
 import { createHelicopter, type Helicopter } from './helicopter';
@@ -83,7 +83,7 @@ export function createEnvironment(scene: THREE.Scene): {
   setLowQuality(low: boolean): void;
   setShelterDoor(closed:number):void;
   updateContactShadows(ducks: readonly DuckShadowTarget[], groundHeight: (x: number, z: number) => number): void;
-  updateFootprints(ducks: readonly FootprintDuck[], dt: number): void;
+  updateFootprints(ducks: readonly FootprintDuck[], dt: number, contacts?:FootContacts): void;
   readonly helicopter: Helicopter;
   triggerHelicopter(): void;
 } {
@@ -533,8 +533,10 @@ export function createEnvironment(scene: THREE.Scene): {
   const petalMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const centreMat = new THREE.MeshLambertMaterial({ color: 0xffb934 });
   const flowerCount = 55;
+  let floweringSeason = true;
   const stems = new THREE.InstancedMesh(stemGeo, stemMat, flowerCount);
   const petals = new THREE.InstancedMesh(petalGeo, petalMat, flowerCount * 5);
+  petals.name='garden-flower-petals';
   const centres = new THREE.InstancedMesh(centreGeo, centreMat, flowerCount);
 
   // Rigid hierarchical flower assembly: stem base stays anchored at y=0,
@@ -1043,7 +1045,7 @@ export function createEnvironment(scene: THREE.Scene): {
     dewMat.opacity = sparkle * 0.82;
 
     // Sommerblomster skjules under sne og hård frost, og nedfaldne blade dækkes ved dyb sne
-    const showFlowers = currentSnow < 0.25 && currentFrost < 0.45;
+    const showFlowers = floweringSeason && currentSnow < 0.25 && currentFrost < 0.45;
     stems.visible = showFlowers;
     petals.visible = showFlowers;
     centres.visible = showFlowers;
@@ -1053,7 +1055,7 @@ export function createEnvironment(scene: THREE.Scene): {
     // og kronbladene blafrer og folder sig organisk sammen fra bunden af hovedet i vindstød.
     const flowerSway = Math.min(wind / 14, 0.35);
     const windLean = -Math.min(wind / 20, 0.20);
-    for (let i = 0; i < 55; i++) {
+    for (let i = 0; showFlowers && i < flowerCount; i++) {
       const fInfo = flowerInfo[i];
       const gust = Math.sin(time * (1.6 + wind * 0.14) + fInfo.phase);
       const crossGust = Math.cos(time * (1.2 + wind * 0.09) + fInfo.phase * 1.3);
@@ -1264,7 +1266,7 @@ export function createEnvironment(scene: THREE.Scene): {
     }
 
     if (snow.visible) {
-      const activeSnowCount = Math.min(snowCount, Math.round(180 + Math.max(currentSnow, targetSnow) * 540));
+      const activeSnowCount = snowGeometry.drawRange.count;
       for (let i = 0; i < activeSnowCount; i++) {
         const idx = i * 3;
         const phase = snowPhases[i];
@@ -1304,6 +1306,7 @@ export function createEnvironment(scene: THREE.Scene): {
     houses.setDaylight(solarAltDeg);
   }
   function setSkyDate(date: Date) {
+    floweringSeason=date.getMonth()>=3 && date.getMonth()<=9;
     nightSky.setDate(date);
     hedgeDetails.setDate(date);
     treesAndHolidays.setDate(date);
@@ -1333,7 +1336,7 @@ export function createEnvironment(scene: THREE.Scene): {
     setLowQuality,
     setShelterDoor: shelter.setDoor,
     updateContactShadows: contactShadows.update,
-    updateFootprints: (ducks, dt) => footprints.update(ducks, currentFrost, currentSnow, dt),
+    updateFootprints: (ducks, dt, contacts) => footprints.update(ducks, currentFrost, currentSnow, dt, contacts),
     helicopter,
     triggerHelicopter: () => helicopter.trigger(),
   };

@@ -12,7 +12,7 @@
 #dock-content{display:none;padding:8px 0 16px}#settings.open #dock-content{display:block}
 .dock-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:22px}#settings h2{font-size:13px;margin:0 0 12px}#settings label{line-height:1.5}#settings input[type=range]{width:100%;accent-color:#356b45}#settings button{padding:9px 11px;border:1px solid #cad9c5;border-radius:9px;background:#fff;color:#334c39;margin-top:8px;font-size:11px}#settings select{font-size:11px}#settings .settings-note{margin:10px 0;font-size:10px}#settings #fullscreen{width:auto;height:auto}#settings .dock-actions{display:flex;gap:6px}#settings #feed{background:#2d4d35;color:white}.bottom-wrap{bottom:65px}.caption{justify-content:center}.version{display:none}
 @media(max-width:600px){.dock-grid{grid-template-columns:1fr;gap:16px}#settings.control-dock{max-height:70dvh}.bottom-wrap{bottom:60px}#settings h2{margin-bottom:5px}}
-.brand{padding:0;border:0;border-radius:0;background:none;backdrop-filter:none;color:#03522d}
+.brand{padding:0;border:0;border-radius:0;background:none;backdrop-filter:none;color:#03522d;filter:drop-shadow(0 0 2px #f4fff1e0) drop-shadow(0 0 7px #f4fff1a8)}
 
 /* Selected proposal 05: compact two-line name in the logo green. */
 .brand{gap:16px;color:#03522d}.brand .brand-logo{width:78px;height:78px}.brand h1{font-size:27px;line-height:1.15;letter-spacing:-.8px;font-weight:800}

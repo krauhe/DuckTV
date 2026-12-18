@@ -3,6 +3,25 @@ import test from 'node:test';
 import { Vector3 } from 'three';
 import { DuckGait } from '../src/duck-gait';
 
+test('stride cadence rises with pace at the garden frame rate and at 60 Hz',()=>{
+ for(const rate of [30,60]){
+  let last=0;
+  for(const speed of [.25,.5,.8,1.3]){
+   const gait=new DuckGait(),p=new Vector3();
+   gait.update(0,p,0,true);
+   let count=0;
+   for(let i=1;i<=rate*6;i++){
+    p.z+=speed/rate;
+    gait.update(1/rate,p,0,true);
+    if(gait.touchdown)count++;
+    assert.ok(gait.feet.some(f=>f.progress===1));
+   }
+   assert.ok(count/6>last+.4 && count/6<9,`${speed} at ${rate} Hz: ${count/6} steps per second`);
+   last=count/6;
+  }
+ }
+});
+
 test('support feet stay planted, swing alternates, and stopping finishes the last step', () => {
  for(const speed of [.15,.82,1.65]){
   const gait=new DuckGait(),position=new Vector3();

@@ -1,4 +1,5 @@
 import { feedingPose } from './duck-feeding';
+import { DuckGaze } from './duck-gaze';
 import { GARDEN, POND, type DuckKind, type DuckState, type Vec2 } from './types';
 import { drive, DYNAMICS, HOP_GRAVITY, planHop } from './dynamics';
 import { perceive, replyChance, followCandidate, wingStimulus, type Needs, type Neighbor } from './social-behavior';
@@ -68,13 +69,9 @@ export const BEHAVIOR = {
   hopPreparation: .48,
   rimClearance: 0.10,
   waterEdgeMargin: 0.51,
-  guardScanRate: 1.27,
-  guardScanRange: 0.42,
   guardTurnSeconds: 1.6,
   swimBobHeight: 0.010,
   swimBobRate: 2.8,
-  swimLookRate: 1.8,
-  swimLookRange: 0.18,
   encouragementDelay: 0.45,
   noticeDelay: { buff: 0.45, brown: 1.15, pied: 2.15 },
   // Owner observation: drake dips roughly every three seconds. Other timings
@@ -119,6 +116,7 @@ export interface Duck {
   speed: number;
   /** Signed head yaw in radians. */
   look: number;
+  lookDown?: number;
   /** Peck animation strength in [0, 1]. */
   peck: number;
   upright: number;
@@ -187,6 +185,7 @@ interface Intent {
   comfortUntil: number;
   comfortCount: number;
   headingTarget: number;
+  gaze: DuckGaze;
   guardMoving: boolean;
   idleFor: number;
   route?: { target: Vec2; side: number };
@@ -411,7 +410,7 @@ export class Simulation {
         moved:false,landedAt:-Infinity,
         comfortAt: this.range(15,45),
         comfortUntil: initialState==='preen'?this.range(4,10):0, comfortCount: 0,
-        headingTarget: start.heading, guardMoving: false, idleFor: 0,
+        headingTarget: start.heading, gaze: new DuckGaze(index), guardMoving: false, idleFor: 0,
         target: { x: start.x, z: start.z }, timer: initialState==='rest'?this.range(3,9):0, noticeUntil: 0,
         peckTimer: 0, approachTravel: 0, approachPaused: false, pauseUntil: 0,
         pondVisitAt: this.range(BEHAVIOR.pondVisitMin, BEHAVIOR.pondVisitMax) + index * 3,
@@ -956,7 +955,7 @@ export class Simulation {
     this.updateGesture(duck,intent,!!displaying);
     duck.preenTarget=duck.state==='preen'&&!this.night&&intent.comfortCount%2===1?'chest':'wing';
     const posturePhase = (this.time + index * 5.2) % 21;
-    const relaxed = posturePhase > 11 && posturePhase < 17;
+    const relaxed = posturePhase > 11 && posturePhase < 17 && duck.speed<.06;
     const comfortable=duck.state==='preen'||duck.state==='sleep';
     const searching = duck.state === 'chase' || duck.state === 'forage' || duck.state==='drink';
     const checking=duck.state==='forage'&&duck.peck<.1&&duck.speed<.06;
@@ -977,17 +976,11 @@ export class Simulation {
     duck.headTilt += (tiltTarget - duck.headTilt) * (1 - Math.exp(-dt * 7));
     // Look first without turning the whole body. Each duck holds an interest
     // briefly, then chooses the viewer, a nearby duck, or its direction of travel.
-    if(!comfortable&&!searching&&!displaying&&!['eat','enter','exit'].includes(duck.state)){
-      const choice=Math.floor((this.time+index*1.73)/(2.7+index*.43))%3;
-      const neighbour=this.ducks.filter(other=>other!==duck).reduce((near,other)=>
-        !near||distance(duck,other)<distance(duck,near)?other:near,undefined as Duck|undefined);
-      const interest=alertPosture ? this.viewer : (duck.wary||curious||choice===0?this.viewer:choice===1?neighbour:undefined);
-      const turnDelta = Math.atan2(Math.sin(intent.headingTarget - duck.heading), Math.cos(intent.headingTarget - duck.heading));
-      const travelLook = (duck.speed > 0.04 || Math.abs(duck.angularVelocity) > 0.08)
-        ? clamp(turnDelta * 0.55, -0.75, 0.75)
-        : Math.sin(this.time * 0.9 + index * 2.1) * 0.10;
-      duck.look=Math.abs(turnDelta)>.35&&duck.speed>.04?clamp(turnDelta*.85,-1.05,1.05):interest?clamp(Math.atan2(Math.sin(Math.atan2(interest.x-duck.x,interest.z-duck.z)-duck.heading),
-        Math.cos(Math.atan2(interest.x-duck.x,interest.z-duck.z)-duck.heading)),-1.15,1.15):travelLook;
+    duck.lookDown=0;
+    if(!displaying && duck.peck===0 && (duck.wary || ['wander','guard','rest','swim'].includes(duck.state))){
+      duck.look=intent.gaze.update(dt,duck,intent.headingTarget,inWater,this.viewer,this.ducks,
+        alertPosture || duck.wary || curious);
+      duck.lookDown=intent.gaze.lookDown;
     }
     duck.displayDip = 0;
     if (displaying) {
@@ -1160,7 +1153,6 @@ export class Simulation {
       return;
     }
 
-    duck.look = Math.sin(this.time * 1.8 + this.ducks.indexOf(duck)) * 0.16;
     duck.peck = 0;
     if (duck.state === 'rest') {
       if (this.weather.wind > 2.8) intent.headingTarget = -Math.PI * 0.65;
@@ -1193,7 +1185,6 @@ export class Simulation {
   private guard(duck: Duck, intent: Intent, dt: number): void {
     duck.state = 'guard';
     duck.peck = 0;
-    duck.look = BEHAVIOR.guardScanRange * Math.sin(this.time * BEHAVIOR.guardScanRate);
     const females = this.ducks.filter(other => other.kind !== 'drake');
     const flock = {
       x: females.reduce((sum, other) => sum + other.x, 0) / females.length,
@@ -1266,7 +1257,6 @@ export class Simulation {
     const afloat=this.time-intent.landedAt;
     duck.y = POND.waterY + BEHAVIOR.swimBobHeight * Math.sin(afloat * BEHAVIOR.swimBobRate)*(1-Math.exp(-afloat*3))
       -.035*Math.sin(afloat*18)*Math.exp(-afloat*8);
-    duck.look = BEHAVIOR.swimLookRange * Math.sin(this.time * BEHAVIOR.swimLookRate);
     if(this.inBathDuet(duck)){
       const duet=this.bathDuet!;
       const leader=this.ducks.find(d=>d.id===duet.leaderId)!;

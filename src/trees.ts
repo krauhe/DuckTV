@@ -3,11 +3,12 @@
  * individuelle 3D-blade på kvistene — ingen ballon-kugler — samt én nåletræs-silhuet)
  * og havens højtider:
  * - Halloween (ultimo okt - primo nov): Udskårne græskarhoveder med flakkende stearinlys.
- * - December / Jul (december måned eller ved snevejr): Juletræ i haven med varm lyskæde og topstjerne.
+ * - Fra 1. december til 4. januar står der et juletræ ved hækken og hænger gran ved andehuset.
  */
 import * as THREE from 'three';
 import { getHedgeSeason, type HedgeSeason } from './hedge';
-import { gardenGroundHeight } from './shelter';
+import { gardenGroundHeight, SHELTER } from './shelter';
+import { GARDEN } from './types';
 
 export function isHalloweenDate(date: Date): boolean {
   const m = date.getMonth(); // 9 = Oktober, 10 = November
@@ -15,10 +16,61 @@ export function isHalloweenDate(date: Date): boolean {
   return (m === 9 && d >= 18) || (m === 10 && d <= 5);
 }
 
-export function isDecemberHoliday(date: Date, snow = 0): boolean {
+export function isDecemberHoliday(date: Date): boolean {
   const m = date.getMonth(); // 11 = December, 0 = Januar
   const d = date.getDate();
-  return m === 11 || (m === 0 && d <= 4) || snow > 0.45;
+  return m === 11 || (m === 0 && d <= 4);
+}
+
+function foldedStar() {
+  const vertices:number[]=[];
+  const rim=Array.from({length:10},(_,i)=>{
+    const r=i%2 ? .058 : .133, a=i*Math.PI/5;
+    return [Math.sin(a)*r,Math.cos(a)*r,0];
+  });
+  for(let i=0;i<rim.length;i++){
+    const a=rim[i], b=rim[(i+1)%rim.length];
+    vertices.push(...b,...a,0,0,.045,...a,...b,0,0,-.045);
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  geometry.computeVertexNormals();
+  return new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({
+    color:0xffc054,metalness:.28,roughness:.48,emissive:0xff9a27,
+  }));
+}
+
+/** Two swags on the outside of the lintel. No lights or branches move with
+ * the roller shutter, and the entrance stays clear even with the door open. */
+function shelterGarland(bough:THREE.BufferGeometry, bulbs:THREE.InstancedMesh) {
+  const group=new THREE.Group();
+  group.name='shelter-garland';
+  group.position.set((SHELTER.minX+SHELTER.maxX)/2,1.53,SHELTER.front+.225);
+  const fir=new THREE.InstancedMesh(bough,new THREE.MeshStandardMaterial({
+    color:0x214734,vertexColors:true,side:THREE.DoubleSide,
+  }),35);
+  const lights=new THREE.InstancedMesh(bulbs.geometry,bulbs.material,15);
+  const berries=new THREE.InstancedMesh(new THREE.SphereGeometry(.027,7,5),
+    new THREE.MeshStandardMaterial({color:0xaa2021,roughness:.55}),9);
+  const twig=new THREE.Object3D();
+  for(const mesh of [fir,lights,berries]){
+    for(let i=0;i<mesh.count;i++){
+      const t=mesh===berries ? Math.floor(i/3)*.5 : i/(mesh.count-1);
+      const sag=.105*Math.abs(Math.sin(t*Math.PI*2));
+      twig.position.set((t-.5)*2.38,-sag,mesh===fir ? 0 : .085);
+      if(mesh===berries){
+        twig.position.x+=((i%3)-1)*.04;
+        twig.position.y-=i%3===1 ? .042 : .006;
+      }
+      if(mesh===lights)twig.position.y-=.052;
+      twig.rotation.set(mesh===fir ? 1.25 : 0,0,i*2.4);
+      twig.scale.setScalar(mesh===fir ? .16 : mesh===lights ? .87 : 1);
+      twig.updateMatrix();
+      mesh.setMatrixAt(i,twig.matrix);
+    }
+    group.add(mesh);
+  }
+  return group;
 }
 
 export interface GardenTreesAndHolidays {
@@ -557,12 +609,13 @@ export function createTreesAndHolidays(scene: THREE.Scene, initialDate = new Dat
   pumpkinGroup.add(pumpkinLight);
 
   // ============================================================================
-  // 4. JULETRÆ MED LYSKÆDE I HAVEN (December måned eller ved snevejr)
+  // 4. JULETRÆ MED LYSKÆDE I HAVEN
   // ============================================================================
   const christmasGroup = new THREE.Group();
   christmasGroup.name = 'garden-christmas-tree';
-  const treeX = -0.65;
-  const treeZ = -2.55;
+  // Stand beyond the walkable lawn, clear of the flock's routes to the bath.
+  const treeX = -1.22;
+  const treeZ = GARDEN.minZ-.42;
   christmasGroup.position.set(treeX, gardenGroundHeight(treeX, treeZ), treeZ);
   group.add(christmasGroup);
 
@@ -603,16 +656,14 @@ export function createTreesAndHolidays(scene: THREE.Scene, initialDate = new Dat
   christmasGroup.add(xmasBoughs);
 
   // Gylden topstjerne
-  const starMat = new THREE.MeshBasicMaterial({ color: 0xffe47a });
-  const topStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), starMat);
-  topStar.position.y = 1.72;
-  topStar.scale.set(1, 1.15, 0.45);
+  const topStar = foldedStar();
+  topStar.position.y = 1.77;
   christmasGroup.add(topStar);
 
   // Lyskæde med 40 små varme lyspærer snoet i en spiral rundt om juletræet
   const bulbCount = 40;
   const bulbGeo = new THREE.SphereGeometry(0.022, 6, 6);
-  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffdf85 });
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe6a8, toneMapped:false });
   const fairyLights = new THREE.InstancedMesh(bulbGeo, bulbMat, bulbCount);
   fairyLights.name = 'christmas-fairy-lights';
 
@@ -639,9 +690,11 @@ export function createTreesAndHolidays(scene: THREE.Scene, initialDate = new Dat
   fairyLights.instanceMatrix.needsUpdate = true;
   if (fairyLights.instanceColor) fairyLights.instanceColor.needsUpdate = true;
   christmasGroup.add(fairyLights);
+  const garland=shelterGarland(boughGeo,fairyLights);
+  group.add(garland);
 
-  const xmasLight = new THREE.PointLight(0xffcf70, 0, 2.2, 2.0);
-  xmasLight.position.set(0, 1.05, 0.35);
+  const xmasLight = new THREE.PointLight(0xffcf70, 0, 2.2, 1.2);
+  xmasLight.position.set(0, .92, .85);
   christmasGroup.add(xmasLight);
 
   // ============================================================================
@@ -665,7 +718,7 @@ export function createTreesAndHolidays(scene: THREE.Scene, initialDate = new Dat
       : baseSeason;
 
     pumpkinGroup.visible = isHalloweenDate(currentDate) && snowLevel < 0.35;
-    christmasGroup.visible = isDecemberHoliday(currentDate, snowLevel);
+    garland.visible = christmasGroup.visible = isDecemberHoliday(currentDate);
 
     const fQ = Math.round(frostLevel * 10);
     const sQ = Math.round(snowLevel * 10);
@@ -730,7 +783,7 @@ export function createTreesAndHolidays(scene: THREE.Scene, initialDate = new Dat
       const frac = i / xmasBoughCount;
       col.setHSL(0.35, 0.42, 0.19 + frac * 0.06);
       if (frostLevel > 0.02) col.lerp(frostTint, frostLevel * 0.32);
-      if (snowLevel > 0.02) col.lerp(snowTint, snowLevel * (0.48 + (i % 2) * 0.22));
+      if (snowLevel > 0.02) col.lerp(snowTint, snowLevel * (i%3===0 ? .56 : .055));
       xmasBoughs.setColorAt(i, col);
     }
     if (xmasBoughs.instanceColor) xmasBoughs.instanceColor.needsUpdate = true;
@@ -760,10 +813,10 @@ export function createTreesAndHolidays(scene: THREE.Scene, initialDate = new Dat
         pumpkinLight.intensity = 0;
       }
       if (christmasGroup.visible) {
-        const twinkle = 0.92 + 0.08 * Math.sin(time * 3.2);
         const duskFactor = THREE.MathUtils.clamp(1.2 - daylightLevel * 1.05, 0.1, 1.0);
-        xmasLight.intensity = 0.75 * twinkle * duskFactor;
-        topStar.rotation.y = Math.sin(time * 0.8) * 0.15;
+        xmasLight.intensity = .21*duskFactor;
+        topStar.material.emissiveIntensity=.14+.85*duskFactor;
+        bulbMat.color.set(0xffe6a8).multiplyScalar(1+.85*duskFactor);
       } else {
         xmasLight.intensity = 0;
       }
