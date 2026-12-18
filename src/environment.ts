@@ -4,6 +4,8 @@ import { GARDEN, POND } from './types';
 import { createShelter, SHELTER, gardenGroundHeight } from './shelter';
 import { createSky } from './sky';
 import { createNightSky } from './night-sky';
+import { getNewYear } from './daylight';
+import { createNewYear } from './new-year';
 import { createRainImpacts } from './rain-impacts';
 import { lawnTexture, lawnMarkMask } from './lawn-texture';
 import { createHedgeDetails } from './hedge';
@@ -79,7 +81,7 @@ export function createEnvironment(scene: THREE.Scene): {
   splash(x: number, y: number, z: number, count?: number, speed?: number, spread?: number, options?: { vx?: number; vy?: number; vz?: number; directionAngle?: number; arcWidth?: number; upwardBias?: number; life?: number }): void;
   setWeather(weather: Weather): void;
   setDaylight(light: number, phase: number): void;
-  setSkyDate(date:Date):void;
+  setSkyDate(date:Date, celebration?:ReturnType<typeof getNewYear>):void;
   setLowQuality(low: boolean): void;
   setShelterDoor(closed:number):void;
   updateContactShadows(ducks: readonly DuckShadowTarget[], groundHeight: (x: number, z: number) => number): void;
@@ -98,6 +100,7 @@ export function createEnvironment(scene: THREE.Scene): {
   const sky=createSky(scene);
 
   const nightSky=createNightSky(scene);
+  const newYear=createNewYear(scene);
   nightSky.setDate(new Date());
 
   const hemi = new THREE.HemisphereLight(0xdcf0ff, 0x7aa558, 1.85);
@@ -1004,6 +1007,7 @@ export function createEnvironment(scene: THREE.Scene): {
     rainImpacts.update(Math.max(0,dt),daylight,waterContains);
     waterMaterial.color.lerp(targetWaterColor, weatherBlend);
     nightSky.update(weather.cloud,weatherBlend);
+    newYear.update(time,lowQuality);
     currentFrost = THREE.MathUtils.lerp(currentFrost, targetFrost, weatherBlend);
     currentSnow = THREE.MathUtils.lerp(currentSnow, targetSnow, weatherBlend);
     winterUniforms.uFrost.value = currentFrost;
@@ -1305,9 +1309,10 @@ export function createEnvironment(scene: THREE.Scene): {
     church.setDaylight(solarAltDeg);
     houses.setDaylight(solarAltDeg);
   }
-  function setSkyDate(date: Date) {
+  function setSkyDate(date: Date, celebration=getNewYear(date)) {
     floweringSeason=date.getMonth()>=3 && date.getMonth()<=9;
     nightSky.setDate(date);
+    newYear.setDate(celebration);
     hedgeDetails.setDate(date);
     treesAndHolidays.setDate(date);
     castle.setDate(date);

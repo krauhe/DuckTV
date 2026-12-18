@@ -15,7 +15,7 @@ import { GARDEN, POND } from './types';
 import { FeedGesture } from './pointer-gesture';
 import { constrainGardenCamera } from './camera-bounds';
 import { CameraFollow, CAMERA_TOUR } from './camera-follow';
-import { getDaylight, getSceneDate, formatTime } from './daylight';
+import { getDaylight, getNewYear, getSceneDate, newYearPreviewDate, formatTime } from './daylight';
 import {initialPreferences,writePreferences,type Preferences} from './preferences';
 import {ActivityAudio} from './activity-audio';
 import {BackgroundMusic} from './background-music';
@@ -27,7 +27,15 @@ startAnalytics();
 let preferenceStorage:Storage|undefined;
 try{preferenceStorage=localStorage;}catch{/* Storage may be disabled. */}
 const preferences=initialPreferences(preferenceStorage,new Date());
-const savePreferences=()=>{if(preferenceStorage)writePreferences(preferenceStorage,preferences);};
+const previewNewYear = new URLSearchParams(location.search).get('tema') === 'nytaar';
+if (previewNewYear) {
+  preferences.timeMode='manual';
+  preferences.minutes=23*60+59;
+  preferences.weather='frost';
+  preferences.music=false;
+  preferences.autoFollow=false;
+}
+const savePreferences=()=>{if(preferenceStorage&&!previewNewYear)writePreferences(preferenceStorage,preferences);};
 const effects=new ActivityAudio(preferences.sound,preferences.soundVolume??0,message=>{$('effects-note').textContent=message;$('effects-note').hidden=!message;});
 const effectsVolume=$<HTMLInputElement>('effects-volume');
 effectsVolume.value=String(Math.round((preferences.soundVolume??0)*100));
@@ -256,7 +264,8 @@ const sim = new Simulation();
 const duckModels = sim.ducks.map(d => { const m = createDuck(d.kind); scene.add(m.group); return m; });
 
 function resetView() {
-  camera.zoom = 1;
+  const narrowPreview = previewNewYear && camera.aspect < 1;
+  camera.zoom = narrowPreview ? .90 : 1;
   camera.updateProjectionMatrix();
   cameraFollow.reset();
   const fc = {
@@ -265,8 +274,14 @@ function resetView() {
   };
   const viewpoints=CAMERA_TOUR.filter(p=>sim.ducks.every(d=>Math.hypot(d.x-p.x,d.z-p.z)>2.3));
   const view=viewpoints[Math.floor(Math.random()*viewpoints.length)]??CAMERA_TOUR[2];
-  camera.position.set(view.x+(Math.random()-.5)*.15,1.65,view.z+(Math.random()-.5)*.15);
-  cameraTarget.set(fc.x, .65, fc.z);
+  if(previewNewYear){
+    // Keep the skyline in view when the ducks go inside for the night.
+    camera.position.set(.65, 1.4, 3.72);
+    cameraTarget.set(narrowPreview ? -1.12 : -1.35, .84, -.7);
+  }else{
+    camera.position.set(view.x+(Math.random()-.5)*.15,1.65,view.z+(Math.random()-.5)*.15);
+    cameraTarget.set(fc.x, .65, fc.z);
+  }
   syncAnglesFromTarget();
   constrainGardenCamera(camera, cameraTarget);
 }
@@ -536,15 +551,25 @@ syncTimeControl();
 let dayMinutes=preferences.timeMode==='live'?getDaylight(new Date()).minutes:preferences.minutes??getDaylight(new Date()).minutes;
 daySlider.value=String(Math.floor(dayMinutes));
 let clockTick=1;
+let greetingYear:number|null=null;
 daySlider.addEventListener('input',()=>{timeMode.value='manual';dayMinutes=Number(daySlider.value);clockTick=1;preferences.timeMode='manual';preferences.minutes=dayMinutes;savePreferences();});
 timeMode.addEventListener('change',()=>{syncTimeControl();clockTick=1;preferences.timeMode=timeMode.value as Preferences['timeMode'];preferences.minutes=dayMinutes;savePreferences();});
 addEventListener('pagehide',()=>{preferences.minutes=dayMinutes;savePreferences();});
 function updateDaylight(dt:number){
  if(timeMode.value==='cycle')dayMinutes=(dayMinutes+dt*1440/300)%1440;
  clockTick+=dt;if(clockTick<.2)return;clockTick=0;
- const now=new Date(),override=timeMode.value==='live'?undefined:dayMinutes;
+ const override=timeMode.value==='live'?undefined:dayMinutes;
+ const now=previewNewYear && override!==undefined ? newYearPreviewDate(new Date()) : new Date();
  const day=getDaylight(now,override);
- environment.setSkyDate(getSceneDate(now,override));
+ const date=getSceneDate(now,override);
+ const celebration=getNewYear(date);
+ environment.setSkyDate(date,celebration);
+ if(greetingYear!==celebration.year){
+  greetingYear=celebration.year;
+  const greeting=$('new-year');
+  greeting.hidden=greetingYear===null;
+  greeting.textContent=greetingYear===null?'':`Godt nytår · ${greetingYear}`;
+ }
  dayMinutes=day.minutes;daySlider.value=String(Math.floor(day.minutes));
  $('clock-label').textContent=formatTime(day.minutes);
  daySlider.setAttribute('aria-valuetext',formatTime(day.minutes));

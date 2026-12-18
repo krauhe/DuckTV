@@ -1,4 +1,4 @@
-import {getDaylight} from './daylight';
+import {getDaylight, getNewYear} from './daylight';
 export interface Preferences {
  weather:'live'|'sun'|'cloud'|'wind'|'rain'|'frost'|'snow';timeMode:'live'|'manual'|'cycle';
  minutes:number|null;quality:'auto'|'low'|'high';autoFollow:boolean;sound:boolean;soundVolume?:number;music:boolean;showBehavior:boolean;showFps?:boolean;cap30Fps?:boolean;dof?:boolean;
@@ -41,6 +41,6 @@ export function initialPreferences(storage:Pick<Storage,'getItem'>|undefined,dat
   savedTime=!!saved && (saved.timeMode==='live' ||
    (['manual','cycle'].includes(saved.timeMode)&&typeof saved.minutes==='number'&&Number.isFinite(saved.minutes)&&saved.minutes>=0&&saved.minutes<1440));
  }catch{/* Corrupt or blocked storage behaves like a first visit. */}
- if(!savedTime&&getDaylight(date).night){preferences.timeMode='manual';preferences.minutes=14*60;}
+ if(!savedTime&&getDaylight(date).night&&!getNewYear(date).fireworks){preferences.timeMode='manual';preferences.minutes=14*60;}
  return preferences;
 }

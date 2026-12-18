@@ -239,6 +239,24 @@ input:checked+.switch-track{background:#03522d}input:checked+.switch-track::afte
   font-style: italic;
 }
 
+#new-year {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 3px;
+  padding: .3em .85em;
+  color: #ffe4a0;
+  background: #103730eb;
+  border: 1px solid #f6cf75b5;
+  border-radius: 2em;
+  font: 600 clamp(12px,1.1vw,15px)/1.3 "Segoe UI",sans-serif;
+  letter-spacing: .03em;
+}
+#new-year::before, #new-year::after { content: "✦"; margin: 0 .45em; }
+.topbar:has(#new-year:not([hidden])) .brand {
+  color: #ffecbb;
+  filter: drop-shadow(0 1px 2px #082524) drop-shadow(0 0 5px #113832);
+}
+.topbar:has(#new-year:not([hidden])) .brand-logo { filter: drop-shadow(0 0 3px #ffe4a0); }
 .fps-badge {
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   font-size: 11px;

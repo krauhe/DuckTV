@@ -12,6 +12,12 @@ Det begyndte med vores egen have og fire løbeænder i Gistrup. Fotoet til venst
 
 Klik på græsset for at kaste pasta. Træk med musen for at dreje kameraet, og brug musehjulet til at zoome. Kameraet kan også følge flokken automatisk.
 
+## Nytår i haven
+
+Den 31. december og 1. januar kommer der et årstal på andehuset og en hilsen under logoet. Fra nytårsaften kl. 17 til nytårsdag kl. 02 er der lydløst fyrværkeri med lidt flere raketter fra kl. 23.55 til 00.10. Haven følger datoen i Gistrup og det valgte klokkeslæt. Vælg **Følg tiden i Gistrup** for at følge det rigtige årsskifte. Med reduceret bevægelse på enheden vises kun pynten og hilsenen.
+
+Tilføj `?tema=nytaar` til adressen for at se [nytår lokalt](http://127.0.0.1:5173/?tema=nytaar) kl. 23.59 i klart frostvejr. Visningen starter med udsigt til andehuset og musikken slået fra. Du kan ændre tiden og dreje kameraet. Åbn adressen uden tilføjelsen for at vende tilbage til dine gemte indstillinger.
+
 ## Kør lokalt
 
 Kræver Node.js 22.12+ og pnpm.

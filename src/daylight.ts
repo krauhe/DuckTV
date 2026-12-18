@@ -27,6 +27,25 @@ function localParts(date: Date) {
     .map(part => [part.type, Number(part.value)]));
 }
 
+/** Use the garden's calendar even if the viewer is abroad. */
+export function getNewYear(date: Date) {
+  const {year, month, day, hour, minute} = localParts(date);
+  const eve = month === 12 && day === 31;
+  const jan1 = month === 1 && day === 1;
+  const fromMidnight = (hour - (eve ? 24 : 0)) * 60 + minute;
+  return {
+    year: eve ? year + 1 : jan1 ? year : null,
+    fireworks: (eve && hour >= 17) || (jan1 && hour < 2),
+    midnight: (eve || jan1) && fromMidnight >= -5 && fromMidnight < 10,
+  };
+}
+
+export function newYearPreviewDate(date: Date): Date {
+  const {year, month, day} = localParts(date);
+  // On 1 January preview the celebration that just began.
+  return new Date(Date.UTC(month === 1 && day === 1 ? year - 1 : year, 11, 31, 12));
+}
+
 /** Resolve the selected Copenhagen wall clock to a UTC instant for the sky. */
 export function getSceneDate(date:Date,minuteOverride?:number):Date {
  if(!Number.isFinite(date.getTime()))throw new RangeError('Invalid sky date');
