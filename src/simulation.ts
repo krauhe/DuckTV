@@ -327,6 +327,7 @@ export class Simulation {
   private nextBathDuetAt = 12;
   private bathDuetId = 0;
   night = false;
+  newYearParty = false;
   readonly shelterDoor=new ShelterDoor();
 
   private intents = new Map<string, Intent>();
@@ -473,6 +474,18 @@ export class Simulation {
     }
   }
 
+  setNewYearParty(party: boolean): void {
+    if (this.newYearParty === party) return;
+    this.newYearParty = party;
+    if (party) {
+      for (const duck of this.ducks) {
+        const intent = this.intents.get(duck.id)!;
+        if (duck.kind === 'drake') intent.displayAt = Math.min(intent.displayAt, this.time + 6);
+        intent.gestureAt = Math.min(intent.gestureAt, this.time + this.range(3, 10));
+      }
+    }
+  }
+
   private tick(dt: number): void {
     this.shelterDoor.update(dt,this.night,this.ducks);
     this.time += dt;
@@ -492,13 +505,15 @@ export class Simulation {
       this.observeFlock(duck,intent,neighbors,dt);
       if(!this.night&&!this.courtship&&!duck.gesture&&!intent.retreating&&!this.foods.some(f=>!f.eaten)&&
         ['wander','rest','guard'].includes(duck.state)&&this.time>=intent.imitateAgainAt&&wingStimulus(duck,neighbors)){
-        intent.imitateAgainAt=this.time+35;
-        if(this.random()<.4*duck.needs.sociability)
+        intent.imitateAgainAt=this.time+(this.newYearParty?12:35);
+        if(this.random()<(this.newYearParty?.78:.4)*duck.needs.sociability)
           intent.respondAt=this.time+DUCK_PROFILES[duck.kind].followDelay+this.range(.35,1.05);
       }
       duck.needs.bath = clamp(duck.needs.bath + dt*(duck.state==='swim' ? -.13 : .018+intent.social.bathing*.015),0,1);
-      duck.needs.rest = clamp(duck.needs.rest + dt*(duck.state==='sleep' ? -.065 : .009+Math.min(2,duck.speed)*.009),0,1);
-      if (['wander', 'guard'].includes(duck.state) && !duck.gesture && this.time > (intent.lastGreetingWagAt ?? 0) + 20 && !this.foods.some(f => !f.eaten)) {
+      duck.needs.rest = this.newYearParty
+        ? Math.min(0.45, duck.needs.rest)
+        : clamp(duck.needs.rest + dt*(duck.state==='sleep' ? -.065 : .009+Math.min(2,duck.speed)*.009),0,1);
+      if (['wander', 'guard'].includes(duck.state) && !duck.gesture && this.time > (intent.lastGreetingWagAt ?? 0) + (this.newYearParty ? 8 : 20) && !this.foods.some(f => !f.eaten)) {
         const friend = neighbors.find(n => n.id !== duck.id && distance(duck, n) < 0.85);
         const wagHash = Math.sin(this.time * 7.3 + this.ducks.indexOf(duck) * 13.7);
         if (friend && wagHash > 0.45) {
@@ -620,7 +635,7 @@ export class Simulation {
     if (partner?.state === 'rest') this.intents.get(partner.id)!.timer = 0;
     this.courtship = null;
     const drake = this.ducks.find(duck=>duck.kind==='drake');
-    if(drake)this.intents.get(drake.id)!.displayAt = this.time + BEHAVIOR.displayCooldown;
+    if(drake)this.intents.get(drake.id)!.displayAt = this.time + (this.newYearParty ? 26 : BEHAVIOR.displayCooldown);
     for (const duck of this.ducks) duck.displayDip = 0;
   }
 
@@ -896,7 +911,7 @@ export class Simulation {
     const foodAvailable=this.foods.some(food=>!food.eaten);
     if(active){
       duck.vx = 0; duck.vz = 0; duck.speed = 0;
-      if(duck.state==='preen' && this.time>=intent.comfortUntil && !foodAvailable && intent.social.activity<.3 && duck.needs.rest>.25){
+      if(duck.state==='preen' && this.time>=intent.comfortUntil && !foodAvailable && !this.newYearParty && intent.social.activity<.3 && duck.needs.rest>.25){
         duck.state='sleep'; intent.comfortUntil=this.time+BEHAVIOR.sleepSeconds; return true;
       }
       if(duck.state==='sleep' && intent.social.activity>.5)intent.comfortUntil=this.time;
@@ -1042,7 +1057,7 @@ export class Simulation {
           return;
         }
         duck.gesture=undefined;
-        if (!wasWag) intent.gestureAt=this.time+this.range(25,55);
+        if (!wasWag) intent.gestureAt=this.time+(this.newYearParty ? this.range(9,20) : this.range(25,55));
       }
       return;
     }
@@ -1187,7 +1202,7 @@ export class Simulation {
     intent.timer -= dt;
     const flockCenter = intent.social.center;
     duck.trot = !!flockCenter && distance(duck, flockCenter) > 2.0;
-    this.moveLand(duck, intent.target, BEHAVIOR.walkSpeed * this.temperament(duck.kind), dt);
+    this.moveLand(duck, intent.target, BEHAVIOR.walkSpeed * this.temperament(duck.kind) * (this.newYearParty ? 1.12 : 1), dt);
   }
 
   private guard(duck: Duck, intent: Intent, dt: number): void {
@@ -1586,6 +1601,23 @@ export class Simulation {
   }
 
   private wanderTarget(duck: Duck): Vec2 {
+    if (this.newYearParty) {
+      // Under nytårsfesten samles flokken hyggeligt i den oplyste festzone på plænen
+      // og kigger jævnligt forbi kransekagebordet (-2.18, -2.18) og juletræet (-0.65, -2.55)
+      if (this.random() < 0.34) {
+        return this.safeLand({
+          x: -1.85 + this.range(-0.35, 0.55),
+          z: -1.45 + this.range(-0.25, 0.45),
+        });
+      }
+      const partyHub = { x: -0.65, z: -0.65 };
+      const angle = this.random() * Math.PI * 2;
+      const radius = 0.45 + this.random() * 1.65;
+      return this.safeLand({
+        x: mix(duck.x, partyHub.x, 0.62) + Math.cos(angle) * radius,
+        z: mix(duck.z, partyHub.z, 0.62) + Math.sin(angle) * radius,
+      });
+    }
     const center = this.intents.get(duck.id)!.social.center ?? duck;
     const angle = this.random() * Math.PI * 2;
     const radius = 0.5 + this.random() * (1.7-duck.needs.sociability*.6);

@@ -8,6 +8,7 @@ import { createRainImpacts } from './rain-impacts';
 import { lawnTexture, lawnMarkMask } from './lawn-texture';
 import { createHedgeDetails } from './hedge';
 import { createTreesAndHolidays } from './trees';
+import { createNewYearCelebration, type NewYearCelebration } from './new-year';
 import { createContactShadows, type DuckShadowTarget } from './contact-shadows';
 import { createFootprints, type FootprintDuck } from './footprints';
 import { createGistrupCastle, type GistrupCastle } from './gistrup-castle';
@@ -85,6 +86,7 @@ export function createEnvironment(scene: THREE.Scene): {
   updateContactShadows(ducks: readonly DuckShadowTarget[], groundHeight: (x: number, z: number) => number): void;
   updateFootprints(ducks: readonly FootprintDuck[], dt: number): void;
   readonly helicopter: Helicopter;
+  readonly newYear: NewYearCelebration;
   triggerHelicopter(): void;
 } {
   const rand = random(75129);
@@ -487,6 +489,7 @@ export function createEnvironment(scene: THREE.Scene): {
   const hedgeDetails = createHedgeDetails(hedgePositions, hedgeMat);
   scene.add(hedgeDetails);
   const treesAndHolidays = createTreesAndHolidays(scene);
+  const newYear = createNewYearCelebration(scene);
   const footprints = createFootprints(scene);
 
   // Autentiske Gistrup-landemærker hele vejen rundt om haven
@@ -1011,6 +1014,7 @@ export function createEnvironment(scene: THREE.Scene): {
     treesAndHolidays.update(time);
 
     const wind = Math.min(weather.wind, 20);
+    newYear.update(time, Math.max(0, dt), wind);
 
     castle.setWinterWeather(currentSnow, currentFrost);
     hospital.setWinterWeather(currentSnow, currentFrost);
@@ -1293,6 +1297,7 @@ export function createEnvironment(scene: THREE.Scene): {
   function setDaylight(light:number,phase:number){
     daylight=THREE.MathUtils.clamp(light,0,1);
     solarPhase=phase;
+    newYear.setDaylight(daylight);
     sun.position.set(-Math.cos(phase*Math.PI)*8,Math.max(1,Math.sin(phase*Math.PI)*10),4);
     setWeather({...weather,isDay:daylight>.3});
     const solarAltDeg = daylight > 0.05 ? THREE.MathUtils.lerp(-4, 52, Math.sin(solarPhase * Math.PI) * daylight) : -18;
@@ -1307,6 +1312,7 @@ export function createEnvironment(scene: THREE.Scene): {
     nightSky.setDate(date);
     hedgeDetails.setDate(date);
     treesAndHolidays.setDate(date);
+    newYear.setDate(date);
     castle.setDate(date);
     hospital.setDate(date);
     forest.setDate(date);
@@ -1320,6 +1326,7 @@ export function createEnvironment(scene: THREE.Scene): {
     hedges.castShadow = !low;
     hedges.receiveShadow = !low;
     hedgeDetails.setLowQuality(low);
+    newYear.setLowQuality(low);
     setWeather(weather);
   }
   return {
@@ -1335,6 +1342,7 @@ export function createEnvironment(scene: THREE.Scene): {
     updateContactShadows: contactShadows.update,
     updateFootprints: (ducks, dt) => footprints.update(ducks, currentFrost, currentSnow, dt),
     helicopter,
+    newYear,
     triggerHelicopter: () => helicopter.trigger(),
   };
 }

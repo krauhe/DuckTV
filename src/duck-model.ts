@@ -325,8 +325,74 @@ function combineRigidDetails(parent: THREE.Object3D): void {
   }
 }
 
+function createPartyHat(kind: DuckKind): THREE.Group {
+  const hat = new THREE.Group();
+  hat.name = 'duck-party-hat';
+  hat.visible = false;
+  hat.position.set(0, 0.145, 0.012);
+
+  if (kind === 'drake') {
+    hat.rotation.set(-0.14, 0, -0.09);
+    const satinBlack = new THREE.MeshStandardMaterial({
+      color: '#1b1e26',
+      roughness: 0.34,
+      metalness: 0.14,
+    });
+    const goldBandMat = new THREE.MeshStandardMaterial({
+      color: '#f5c542',
+      roughness: 0.26,
+      metalness: 0.76,
+    });
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.052, 0.0055, 20), satinBlack);
+    brim.scale.set(0.92, 1, 1.08);
+    brim.castShadow = true;
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.031, 0.068, 20), satinBlack);
+    crown.position.y = 0.035;
+    crown.castShadow = true;
+    const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.0328, 0.0320, 0.013, 20), goldBandMat);
+    ribbon.position.y = 0.010;
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.009, 0), goldBandMat);
+    star.position.set(0.033, 0.013, 0.005);
+    star.scale.set(0.45, 1, 1);
+    hat.add(brim, crown, ribbon, star);
+    return hat;
+  }
+
+  const styles: Record<Exclude<DuckKind, 'drake'>, { cone: string; trim: string; band: string; pom: string; tiltZ: number }> = {
+    buff: { cone: '#2563eb', trim: '#e2e8f0', band: '#fbbf24', pom: '#f8fafc', tiltZ: 0.10 },
+    brown: { cone: '#eab308', trim: '#fef3c7', band: '#e11d48', pom: '#fffbeb', tiltZ: -0.08 },
+    pied: { cone: '#db2777', trim: '#fcd34d', band: '#f1f5f9', pom: '#fde047', tiltZ: 0.09 },
+  };
+  const cfg = styles[kind];
+  hat.rotation.set(-0.16, 0, cfg.tiltZ);
+
+  const coneMat = new THREE.MeshStandardMaterial({ color: cfg.cone, roughness: 0.28, metalness: 0.48 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: cfg.trim, roughness: 0.42, metalness: 0.55 });
+  const bandMat = new THREE.MeshStandardMaterial({ color: cfg.band, roughness: 0.25, metalness: 0.72 });
+  const pomMat = new THREE.MeshStandardMaterial({ color: cfg.pom, roughness: 0.85, metalness: 0.05 });
+
+  const baseRuffle = new THREE.Mesh(new THREE.TorusGeometry(0.033, 0.0068, 8, 20), trimMat);
+  baseRuffle.rotation.x = Math.PI / 2;
+  baseRuffle.position.y = 0.003;
+
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.088, 20), coneMat);
+  cone.position.y = 0.046;
+  cone.castShadow = true;
+
+  const midBand = new THREE.Mesh(new THREE.TorusGeometry(0.0205, 0.0036, 6, 18), bandMat);
+  midBand.rotation.x = Math.PI / 2 + 0.12;
+  midBand.position.y = 0.038;
+
+  const pomPom = new THREE.Mesh(new THREE.SphereGeometry(0.0135, 12, 10), pomMat);
+  pomPom.position.y = 0.091;
+  pomPom.castShadow = true;
+
+  hat.add(baseRuffle, cone, midBand, pomPom);
+  return hat;
+}
+
 export function createDuck(kind: DuckKind): {
-  group: THREE.Group; animate: (pose: DuckPose) => void;
+  group: THREE.Group; animate: (pose: DuckPose) => void; setPartyHat: (visible: boolean) => void;
 } {
   const p = PALETTES[kind];
   const group = new THREE.Group();
@@ -534,6 +600,8 @@ export function createDuck(kind: DuckKind): {
   const jaw=bill(head, material(p.bill), material(kind === 'drake' ? '#9f875a' : '#a87550'));
 
   combineRigidDetails(group);
+  const partyHat = createPartyHat(kind);
+  head.add(partyHat);
   const recordedNeck=createRecordedNeck(neckMat,p.neck,p.head,p.neckBand,kind==='pied',kind==='brown'?.78:.64,p.breast,kind==='brown');
   torso.add(recordedNeck.mesh);
   const recordedMiddle=new THREE.Vector3(),recordedEnd=new THREE.Vector3(),recordedRoot=new THREE.Vector3();
@@ -1026,6 +1094,6 @@ export function createDuck(kind: DuckKind): {
 
   animate({ state: 'rest', speed: 0, time: 0, look: 0, peck: 0,
     upright: 1, headTilt: 0, displayDip: 0 });
-  return { group, animate };
+  return { group, animate, setPartyHat(visible: boolean) { partyHat.visible = visible; } };
 }
 

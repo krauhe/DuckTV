@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createTreesAndHolidays } from '../src/trees.ts';
 import { createEnvironment } from '../src/environment.ts';
+import { createNewYearCelebration, isNewYearDate, isNewYearMidnight, isNewYearPartyTime } from '../src/new-year.ts';
+import { createDuck } from '../src/duck-model.ts';
+import { Simulation } from '../src/simulation.ts';
 
 test('deciduous trees behind hedge have foliage in summer/autumn and shed leaves in winter or snow', () => {
   const scene = new THREE.Scene();
@@ -100,4 +103,75 @@ test('environment supports frost and snow weather presets, falling snow, roof sn
   assert.ok(snowPoints.geometry.drawRange.count < fullSnowDraw, 'low quality mode reduces snow particle draw range');
   const hedgeCore = scene.getObjectByName('hedge-core') as THREE.InstancedMesh;
   assert.equal(hedgeCore.castShadow, false, 'low quality mode disables hedge shadow casting');
+});
+
+test('New Year celebration activates around Dec 29 - Jan 2 with fireworks, hedge decor, kransekage table, and duck party hats', () => {
+  assert.equal(isNewYearDate(new Date('2026-12-15T12:00:00Z')), false);
+  assert.equal(isNewYearDate(new Date('2026-12-31T14:30:00+01:00')), true);
+  assert.equal(isNewYearDate(new Date('2027-01-01T00:10:00+01:00')), true);
+  assert.equal(isNewYearDate(new Date('2027-01-05T12:00:00+01:00')), false);
+
+  assert.equal(isNewYearMidnight(new Date('2026-12-31T14:30:00+01:00')), false);
+  assert.equal(isNewYearMidnight(new Date('2026-12-31T23:55:00+01:00')), true);
+  assert.equal(isNewYearMidnight(new Date('2027-01-01T00:15:00+01:00')), true);
+
+  const scene = new THREE.Scene();
+  const ny = createNewYearCelebration(scene, new Date('2026-12-31T23:55:00+01:00'));
+
+  const hedgeDecor = scene.getObjectByName('new-year-hedge-decor') as THREE.Group;
+  const hedgeLights = scene.getObjectByName('new-year-hedge-lights') as THREE.InstancedMesh;
+  const streamers = scene.getObjectByName('new-year-streamers') as THREE.InstancedMesh;
+  const kransekageTable = scene.getObjectByName('new-year-kransekage-table') as THREE.Group;
+  const fireworks = scene.getObjectByName('new-year-fireworks') as THREE.Points;
+
+  assert.ok(hedgeDecor && hedgeLights && streamers, 'hedge decorations, lights, and serpentine streamers exist');
+  assert.ok(kransekageTable && scene.getObjectByName('kransekage-tower'), 'Danish kransekage table exists');
+  assert.ok(fireworks, 'background fireworks particle system exists');
+  assert.equal(ny.group.visible, true, 'New Year celebration is visible on Dec 31');
+
+  // Step simulation so at least one rocket launches and explodes in the background
+  ny.setDaylight(0.05);
+  for (let i = 1; i <= 60; i++) {
+    ny.update(i * 0.05, 0.05, 1.5);
+  }
+  assert.ok(ny.latestBurst !== null, 'firework rocket launches and bursts over Gistrup');
+  assert.ok(
+    Math.hypot(ny.latestBurst!.x, ny.latestBurst!.z) >= 54,
+    'firework bursts behind neighborhood buildings rather than in front of walls',
+  );
+  const alphaAttr = fireworks.geometry.getAttribute('aAlpha') as THREE.BufferAttribute;
+  let activeSparks = 0;
+  for (let i = 0; i < alphaAttr.count; i++) {
+    if (alphaAttr.getX(i) > 0.01) activeSparks++;
+  }
+  assert.ok(activeSparks > 20, 'firework burst populates active glowing sparks in sky');
+
+  // Outside New Year window, celebration hides cleanly
+  ny.setDate(new Date('2026-07-15T12:00:00Z'));
+  assert.equal(ny.group.visible, false, 'New Year celebration hides in summer');
+
+  // Duck party hats default to hidden and toggle cleanly for drake (top hat) and hens (party cones)
+  for (const kind of ['drake', 'buff', 'brown', 'pied'] as const) {
+    const duck = createDuck(kind);
+    const hat = duck.group.getObjectByName('duck-party-hat') as THREE.Group;
+    assert.ok(hat, `${kind} has a duck-party-hat attached to head`);
+    assert.equal(hat.visible, false, 'party hat is hidden by default outside New Year');
+    duck.setPartyHat(true);
+    assert.equal(hat.visible, true, 'party hat becomes visible when enabled for New Year');
+  }
+
+  // Verify New Year evening party keeps ducks awake and out on the lawn instead of going to bed at 16:15
+  assert.equal(isNewYearPartyTime(new Date('2026-12-31T18:30:00+01:00'), true), true);
+  assert.equal(isNewYearPartyTime(new Date('2026-12-31T23:55:00+01:00'), true), true);
+  assert.equal(isNewYearPartyTime(new Date('2027-01-01T01:45:00+01:00'), true), true);
+  assert.equal(isNewYearPartyTime(new Date('2027-01-01T04:00:00+01:00'), true), false, 'ducks finally sleep after 02:30');
+  assert.equal(isNewYearPartyTime(new Date('2026-12-15T20:00:00+01:00'), true), false, 'normal winter evening has normal bedtime');
+
+  const sim = new Simulation();
+  const partyNight = isNewYearPartyTime(new Date('2026-12-31T22:00:00+01:00'), true);
+  sim.setNewYearParty(partyNight);
+  sim.setNight(!partyNight);
+  for (let t = 0; t < 30; t += 0.1) sim.update(0.1);
+  assert.ok(sim.ducks.every(d => d.state !== 'sleep'), 'ducks stay awake partying on New Year Eve at 22:00');
+  assert.equal(sim.shelterDoor.closed, 0, 'shelter door stays open during New Year party');
 });

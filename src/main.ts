@@ -16,6 +16,7 @@ import { FeedGesture } from './pointer-gesture';
 import { constrainGardenCamera } from './camera-bounds';
 import { CameraFollow, CAMERA_TOUR } from './camera-follow';
 import { getDaylight, getSceneDate, formatTime } from './daylight';
+import { isNewYearDate, isNewYearPartyTime } from './new-year';
 import {initialPreferences,writePreferences,type Preferences} from './preferences';
 import {ActivityAudio} from './activity-audio';
 import {BackgroundMusic} from './background-music';
@@ -253,7 +254,10 @@ const environment = createEnvironment(scene);
 const eggs = createEggs(scene);
 const forageHoles = createForageHoles(scene), forageTip = new THREE.Vector3();
 const sim = new Simulation();
-const duckModels = sim.ducks.map(d => { const m = createDuck(d.kind); scene.add(m.group); return m; });
+let isNewYearActive = isNewYearDate(new Date());
+let isPartyEvening = false;
+let isAstronomicalNight = false;
+const duckModels = sim.ducks.map(d => { const m = createDuck(d.kind); m.setPartyHat(isNewYearActive); scene.add(m.group); return m; });
 
 function resetView() {
   camera.zoom = 1;
@@ -544,13 +548,22 @@ function updateDaylight(dt:number){
  clockTick+=dt;if(clockTick<.2)return;clockTick=0;
  const now=new Date(),override=timeMode.value==='live'?undefined:dayMinutes;
  const day=getDaylight(now,override);
- environment.setSkyDate(getSceneDate(now,override));
+ const sceneDate=getSceneDate(now,override);
+ environment.setSkyDate(sceneDate);
+ const nextNewYear=isNewYearDate(sceneDate);
+ if(nextNewYear!==isNewYearActive){
+  isNewYearActive=nextNewYear;
+  for(const m of duckModels)m.setPartyHat(isNewYearActive);
+ }
  dayMinutes=day.minutes;daySlider.value=String(Math.floor(day.minutes));
  $('clock-label').textContent=formatTime(day.minutes);
  daySlider.setAttribute('aria-valuetext',formatTime(day.minutes));
  $('sun-times').textContent=`${day.dateLabel} · Sol op ${formatTime(day.sunrise)} · ned ${formatTime(day.sunset)}`;
  environment.setDaylight(day.light,THREE.MathUtils.clamp((day.minutes-day.sunrise)/(day.sunset-day.sunrise),0,1));
- sim.setNight(day.night);
+ isAstronomicalNight=day.night;
+ isPartyEvening=isNewYearPartyTime(sceneDate,day.night);
+ sim.setNewYearParty(isPartyEvening);
+ sim.setNight(day.night&&!isPartyEvening);
 }
 let autoDowngraded = false;
 let lowFpsStreak = 0;
@@ -646,7 +659,7 @@ function frame(now:number){
  constrainGardenCamera(camera,cameraTarget,previousCameraPosition);
  sim.setViewer(camera.position.x,camera.position.z);
  effects.setHelicopter(camera.position.distanceTo(environment.helicopter.position),environment.helicopter.rotorActivity);
- updateDaylight(dt);sim.update(dt);effects.update(sim.ducks,camera.position,sim.night,sim.bathDuet,sim.time);environment.update(sim.time,dt);environment.setShelterDoor(sim.shelterDoor.closed);
+ updateDaylight(dt);sim.update(dt);effects.update(sim.ducks,camera.position,isAstronomicalNight,sim.bathDuet,sim.time,isPartyEvening);environment.update(sim.time,dt);environment.setShelterDoor(sim.shelterDoor.closed);
  behaviorNotices.update(sim.ducks,now,preferences.showBehavior&&!$('app').classList.contains('crt-boot'));
  eggs.update(sim.time,dt,sim.ducks,camera);forageHoles.update(sim.time);
  for(let i=0;i<sim.ducks.length;i++){
@@ -660,7 +673,14 @@ function frame(now:number){
    const heliAlert=duckAlerts[i].update(environment.helicopter.isAudibleOrVisibleNear && !['sleep','preen','eat','drink'].includes(d.state),sim.time,dt,i);
    const heliAngle=Math.atan2(environment.helicopter.position.x-d.x,environment.helicopter.position.z-d.z)-d.heading;
    const heliLook=THREE.MathUtils.clamp(Math.atan2(Math.sin(heliAngle),Math.cos(heliAngle)),-1.1,1.1);
-  m.animate({preenTarget:d.preenTarget,gesture:d.gesture,mouthOpen:Math.max(d.mouthOpen,effects.mouthOpen(d.id)),groundHeight:gardenGroundHeight,waterBob:d.state==='swim'?d.y-POND.waterY:0,speed:d.speed,time:sim.time+i*1.71,state:d.state,look:THREE.MathUtils.lerp(d.look,heliLook,heliAlert),peck:d.peck,upright:THREE.MathUtils.lerp(d.upright,Math.max(d.upright,.65),heliAlert),headTilt:d.headTilt,displayDip:d.displayDip,accelerationForward:d.ax*Math.sin(d.heading)+d.az*Math.cos(d.heading),accelerationSide:d.ax*Math.cos(d.heading)-d.az*Math.sin(d.heading),jumpProgress:d.jumpProgress,crouch:d.crouch,landing:d.landing,wetness:d.state==='swim'?1:Math.max(0,1-(sim.time-(d.lastSwimAt??-100))/22),mud:d.mud,oneLeg:d.state==='rest'&&d.speed<0.03&&!d.gesture,trot:d.trot||d.speed>0.95,snail:d.snail});
+   const burst=environment.newYear.latestBurst;
+   const canWatchBurst=!!burst&&burst.age<1.4&&!['sleep','preen','eat','drink','forage'].includes(d.state)&&heliAlert<0.15;
+   const burstFade=canWatchBurst?Math.sin(Math.min(1,burst.age/1.4)*Math.PI)*0.65:0;
+   const burstAngle=burst?Math.atan2(burst.x-d.x,burst.z-d.z)-d.heading:0;
+   const burstLook=THREE.MathUtils.clamp(Math.atan2(Math.sin(burstAngle),Math.cos(burstAngle)),-1.05,1.05);
+   const skyLook=heliAlert>=burstFade?THREE.MathUtils.lerp(d.look,heliLook,heliAlert):THREE.MathUtils.lerp(d.look,burstLook,burstFade);
+   const skyUpright=THREE.MathUtils.lerp(d.upright,Math.max(d.upright,.68),Math.max(heliAlert,burstFade*0.75));
+  m.animate({preenTarget:d.preenTarget,gesture:d.gesture,mouthOpen:Math.max(d.mouthOpen,effects.mouthOpen(d.id)),groundHeight:gardenGroundHeight,waterBob:d.state==='swim'?d.y-POND.waterY:0,speed:d.speed,time:sim.time+i*1.71,state:d.state,look:skyLook,peck:d.peck,upright:skyUpright,headTilt:d.headTilt,displayDip:d.displayDip,accelerationForward:d.ax*Math.sin(d.heading)+d.az*Math.cos(d.heading),accelerationSide:d.ax*Math.cos(d.heading)-d.az*Math.sin(d.heading),jumpProgress:d.jumpProgress,crouch:d.crouch,landing:d.landing,wetness:d.state==='swim'?1:Math.max(0,1-(sim.time-(d.lastSwimAt??-100))/22),mud:d.mud,oneLeg:d.state==='rest'&&d.speed<0.03&&!d.gesture,trot:d.trot||d.speed>0.95,snail:d.snail});
 
   m.group.updateMatrixWorld(true);
   m.group.getObjectByName('duck-head')!.localToWorld(forageTip.set(0,.036,.30));

@@ -60,7 +60,7 @@ export class ActivityAudio{
   if(fade){gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(1,at+fade);gain.gain.setValueAtTime(1,at+duration-fade);gain.gain.linearRampToValueAtTime(0,at+duration);}
   source.start(at,offset,duration*rate);this.sources.add(source);source.onended=()=>{source.disconnect();gain.disconnect();this.sources.delete(source);};return duration;
  }
- update(ducks:ReadonlyArray<Duck>,viewer:{x:number;z:number},night:boolean,bathDuet:BathDuet|null=null,simulationTime=0){
+ update(ducks:ReadonlyArray<Duck>,viewer:{x:number;z:number},night:boolean,bathDuet:BathDuet|null=null,simulationTime=0,party=false){
   const ctx=this.context,now=ctx?.currentTime??0,ready=!!ctx&&ctx.state==='running'&&this.enabled&&this.visible&&this.volume>0;
   const swimming=ducks.filter(d=>d.state==='swim');
   const isPartner=(d:Duck)=>!!bathDuet&&(d.id===bathDuet.leaderId||d.id===bathDuet.followerId);
@@ -89,8 +89,9 @@ export class ActivityAudio{
    }
    if(ready&&old){
     const splash=d.waterEntries>old.entries||(d.state==='exit'&&jump&&!old.jump);
-    const casual=!night&&!isPartner(d)&&now>=this.nextChatter&&['wander','forage','swim','preen','guard'].includes(d.state)&&Math.random()<.025;
-    const call=casual||(d.state==='notice'&&old.state!=='notice')||(display&&!old.display)||(d.state==='preen'&&old.state!=='preen'&&!night);
+    const awakeChatter=!night||party;
+    const casual=awakeChatter&&!isPartner(d)&&now>=this.nextChatter&&['wander','forage','swim','preen','guard'].includes(d.state)&&Math.random()<(party?.042:.025);
+    const call=casual||(d.state==='notice'&&old.state!=='notice')||(display&&!old.display)||(d.state==='preen'&&old.state!=='preen'&&awakeChatter);
     const distance=Math.hypot(d.x-viewer.x,d.z-viewer.z);
     if((splash&&now>=this.nextSplash)||(call&&now>=this.nextCall)){
      const gain=ctx!.createGain();gain.gain.value=Math.min(splash?.7:.6,2/Math.max(2,distance));gain.connect(this.master!);
