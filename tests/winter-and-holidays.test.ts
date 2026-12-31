@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createTreesAndHolidays } from '../src/trees.ts';
+import { createTreesAndHolidays, isHalloweenDate, isDecemberHoliday } from '../src/trees.ts';
 import { createEnvironment } from '../src/environment.ts';
 import { createNewYearCelebration, isNewYearDate, isNewYearMidnight, isNewYearPartyTime } from '../src/new-year.ts';
 import { createDuck } from '../src/duck-model.ts';
@@ -34,9 +34,28 @@ test('deciduous trees behind hedge have foliage in summer/autumn and shed leaves
   assert.equal(canopies.visible, false, 'deciduous trees are bare during snow preset');
 });
 
-test('holidays: Halloween pumpkins appear around late October and Christmas tree with fairy lights in December', () => {
+test('holidays: Halloween runs Oct 29 - Nov 2 (±2 days) and Christmas runs 1st Sunday of Advent through Dec 27 (3rd Day of Christmas)', () => {
+  // Halloween window: 29 Oct .. 2 Nov
+  assert.equal(isHalloweenDate(new Date('2026-10-28T12:00:00+01:00')), false, 'Oct 28 is before Halloween window');
+  assert.equal(isHalloweenDate(new Date('2026-10-29T12:00:00+01:00')), true, 'Oct 29 is 2 days before Halloween');
+  assert.equal(isHalloweenDate(new Date('2026-10-31T18:00:00+01:00')), true, 'Oct 31 is Halloween');
+  assert.equal(isHalloweenDate(new Date('2026-11-02T18:00:00+01:00')), true, 'Nov 2 is 2 days after Halloween');
+  assert.equal(isHalloweenDate(new Date('2026-11-03T12:00:00+01:00')), false, 'Nov 3 is after Halloween window');
+
+  // Christmas window in 2026: 1st Sunday of Advent is Nov 29, 2026; 3rd Day of Christmas is Dec 27, 2026
+  assert.equal(isDecemberHoliday(new Date('2026-11-28T12:00:00+01:00')), false, 'day before 1st Advent has no Christmas tree');
+  assert.equal(isDecemberHoliday(new Date('2026-11-29T12:00:00+01:00')), true, '1st Sunday of Advent activates Christmas tree');
+  assert.equal(isDecemberHoliday(new Date('2026-12-24T18:00:00+01:00')), true, 'Christmas Eve has Christmas tree');
+  assert.equal(isDecemberHoliday(new Date('2026-12-27T18:00:00+01:00')), true, '3rd Day of Christmas (Dec 27) still has Christmas tree');
+  assert.equal(isDecemberHoliday(new Date('2026-12-28T12:00:00+01:00')), false, 'Dec 28 removes Christmas tree before New Year');
+  assert.equal(isDecemberHoliday(new Date('2026-12-31T18:00:00+01:00')), false, 'New Year Eve does not show Christmas tree');
+
+  // Also check another year (2028, where Dec 24 is Sunday -> 1st Advent is Dec 3, 2028)
+  assert.equal(isDecemberHoliday(new Date('2028-12-02T12:00:00+01:00')), false);
+  assert.equal(isDecemberHoliday(new Date('2028-12-03T12:00:00+01:00')), true);
+
   const scene = new THREE.Scene();
-  const th = createTreesAndHolidays(scene, new Date('2026-10-27T18:00:00Z'));
+  const th = createTreesAndHolidays(scene, new Date('2026-10-30T18:00:00+01:00'));
 
   const pumpkins = scene.getObjectByName('halloween-pumpkins') as THREE.Group;
   const xmasTree = scene.getObjectByName('garden-christmas-tree') as THREE.Group;
@@ -47,8 +66,8 @@ test('holidays: Halloween pumpkins appear around late October and Christmas tree
   assert.ok(fairyLights, 'christmas fairy lights instanced mesh exists');
   assert.equal(fairyLights.count, 40, 'christmas tree has 40 spiral fairy lights');
 
-  // On Oct 27, Halloween pumpkins are visible and Christmas tree is hidden
-  assert.equal(pumpkins.visible, true, 'pumpkins visible in late October (Halloween)');
+  // On Oct 30, Halloween pumpkins are visible and Christmas tree is hidden
+  assert.equal(pumpkins.visible, true, 'pumpkins visible in Halloween ±2 days window');
   assert.equal(xmasTree.visible, false, 'christmas tree hidden in late October');
 
   // Verify pumpkin carvings are recessed into the pumpkin flesh and do not protrude outward from the sides
@@ -74,6 +93,10 @@ test('holidays: Halloween pumpkins appear around late October and Christmas tree
   th.update(5.0);
   assert.equal(pumpkins.visible, false, 'pumpkins hidden in December');
   assert.equal(xmasTree.visible, true, 'christmas tree visible in December');
+  // Switch to December 31 (New Year's Eve, even with snow) -> Christmas tree is put away after 3. juledag
+  th.setDate(new Date('2026-12-31T17:00:00+01:00'));
+  th.setWeather(0.3, 0.9, 0.1);
+  assert.equal(xmasTree.visible, false, 'christmas tree is hidden on New Year Eve even with snow');
 });
 
 test('environment supports frost and snow weather presets, falling snow, roof snow, and pond ice rim', () => {

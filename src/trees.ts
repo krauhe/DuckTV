@@ -2,23 +2,53 @@
  * Baggrundstræer bag hækken (få, naturligt forgrenede løvtræer med tusindvis af
  * individuelle 3D-blade på kvistene — ingen ballon-kugler — samt én nåletræs-silhuet)
  * og havens højtider:
- * - Halloween (ultimo okt - primo nov): Udskårne græskarhoveder med flakkende stearinlys.
- * - December / Jul (december måned eller ved snevejr): Juletræ i haven med varm lyskæde og topstjerne.
+ * - Halloween (29. okt. – 2. nov., 2 dage før til 2 dage efter 31. okt.): Udskårne græskarhoveder med flakkende stearinlys.
+ * - Jul (1. søndag i advent til og med 3. juledag d. 27. dec.): Juletræ i haven med varm lyskæde og topstjerne.
  */
 import * as THREE from 'three';
 import { getHedgeSeason, type HedgeSeason } from './hedge';
 import { gardenGroundHeight } from './shelter';
 
-export function isHalloweenDate(date: Date): boolean {
-  const m = date.getMonth(); // 9 = Oktober, 10 = November
-  const d = date.getDate();
-  return (m === 9 && d >= 18) || (m === 10 && d <= 5);
+const copenhagenDateFmt = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Copenhagen',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function copenhagenYMD(date: Date): { year: number; month: number; day: number } {
+  const map: Record<string, number> = {};
+  for (const part of copenhagenDateFmt.formatToParts(date)) {
+    if (part.type !== 'literal') map[part.type] = Number(part.value);
+  }
+  return {
+    year: map.year ?? date.getFullYear(),
+    month: map.month ?? (date.getMonth() + 1),
+    day: map.day ?? date.getDate(),
+  };
 }
 
-export function isDecemberHoliday(date: Date, snow = 0): boolean {
-  const m = date.getMonth(); // 11 = December, 0 = Januar
-  const d = date.getDate();
-  return m === 11 || (m === 0 && d <= 4) || snow > 0.45;
+/** Beregner 1. søndag i advent (UTC-midnat) for det givne år (altid i vinduet 27. nov. – 3. dec.). */
+export function firstAdventUtc(year: number): number {
+  const dec24Dow = new Date(Date.UTC(year, 11, 24)).getUTCDay(); // 0 = søndag .. 6 = lørdag
+  return Date.UTC(year, 11, 3 - dec24Dow);
+}
+
+/** Halloween: 2 dage før til 2 dage efter 31. oktober (29. okt. – 2. nov., dansk tid). */
+export function isHalloweenDate(date: Date): boolean {
+  if (!Number.isFinite(date.getTime())) return false;
+  const { month, day } = copenhagenYMD(date);
+  return (month === 10 && day >= 29) || (month === 11 && day <= 2);
+}
+
+/** Jul: Fra 1. søndag i advent til og med 3. juledag (27. december, dansk tid). */
+export function isDecemberHoliday(date: Date): boolean {
+  if (!Number.isFinite(date.getTime())) return false;
+  const { year, month, day } = copenhagenYMD(date);
+  const currentUtc = Date.UTC(year, month - 1, day);
+  const startUtc = firstAdventUtc(year);
+  const endUtc = Date.UTC(year, 11, 27); // 3. juledag = 27. december
+  return currentUtc >= startUtc && currentUtc <= endUtc;
 }
 
 export interface GardenTreesAndHolidays {
@@ -665,7 +695,7 @@ export function createTreesAndHolidays(scene: THREE.Scene, initialDate = new Dat
       : baseSeason;
 
     pumpkinGroup.visible = isHalloweenDate(currentDate) && snowLevel < 0.35;
-    christmasGroup.visible = isDecemberHoliday(currentDate, snowLevel);
+    christmasGroup.visible = isDecemberHoliday(currentDate);
 
     const fQ = Math.round(frostLevel * 10);
     const sQ = Math.round(snowLevel * 10);

@@ -1603,7 +1603,7 @@ export class Simulation {
   private wanderTarget(duck: Duck): Vec2 {
     if (this.newYearParty) {
       // Under nytårsfesten samles flokken hyggeligt i den oplyste festzone på plænen
-      // og kigger jævnligt forbi kransekagebordet (-2.18, -2.18) og juletræet (-0.65, -2.55)
+      // og kigger jævnligt forbi kransekagebordet (-2.18, -2.18) under festlyskæden
       if (this.random() < 0.34) {
         return this.safeLand({
           x: -1.85 + this.range(-0.35, 0.55),
